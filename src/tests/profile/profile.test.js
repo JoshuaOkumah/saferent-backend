@@ -2,7 +2,7 @@ require("../helpers/mocks");
 const { api } = require("../helpers/request");
 const { setupTestDB } = require("../helpers/db");
 const { getLandlordWithToken } = require("../helpers/auth");
-const User = require("../../src/models/User");
+const User = require("../../../src/models/User");
 
 setupTestDB();
 

@@ -13,7 +13,7 @@ const {
   createActiveLease,
   createLease,
 } = require("../factories");
-const Unit = require("../../src/models/Unit");
+const Unit = require("../../../src/models/Unit");
 const mongoose = require("mongoose");
 
 setupTestDB();

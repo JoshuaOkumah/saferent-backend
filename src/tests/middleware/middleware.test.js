@@ -7,7 +7,7 @@ const {
   createLandlord,
 } = require("../helpers/auth");
 const jwt = require("jsonwebtoken");
-const User = require("../../src/models/User");
+const User = require("../../../src/models/User");
 
 setupTestDB();
 
@@ -22,7 +22,7 @@ describe("Middleware", () => {
     });
 
     test("401 — Bearer prefix missing", async () => {
-      const res = await require("supertest")(require("../../src/app"))
+      const res = await require("supertest")(require("../../../src/app"))
         .get("/api/profile")
         .set("Authorization", "token-without-bearer");
       expect(res.status).toBe(401);

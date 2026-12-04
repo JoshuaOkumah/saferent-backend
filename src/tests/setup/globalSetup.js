@@ -26,6 +26,9 @@ module.exports = async () => {
   // cannot run session.withTransaction(). Spin up a single-node repl set instead.
   const replSet = await MongoMemoryReplSet.create({
     replSet: { count: 1, storageEngine: "wiredTiger" },
+    // Default launch timeout (10s) is too short on slow machines — the
+    // binary has to be downloaded/started before the replica set forms.
+    instanceOpts: [{ launchTimeout: 180000 }],
   });
 
   await replSet.waitUntilRunning();

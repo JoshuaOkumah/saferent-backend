@@ -1,17 +1,17 @@
 const {
   numberToWords,
   toNairaWords,
-} = require("../../src/utils/numberToWords");
+} = require("../../../src/utils/numberToWords");
 const {
   sha256,
   generateSignatureHash,
   generateSignatureId,
   formatDateLong,
   formatDateShort,
-} = require("../../src/utils/crypto");
-const validatePassword = require("../../src/utils/validatePassword");
-const ApiError = require("../../src/utils/ApiError");
-const { generateToken, verifyToken } = require("../../src/utils/jwt");
+} = require("../../../src/utils/crypto");
+const validatePassword = require("../../../src/utils/validatePassword");
+const ApiError = require("../../../src/utils/ApiError");
+const { generateToken, verifyToken } = require("../../../src/utils/jwt");
 
 // ── numberToWords ─────────────────────────────────────────────────────────────
 

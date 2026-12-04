@@ -19,6 +19,7 @@ const {
   renewLeaseRules,
   terminateLeaseRules,
 } = require("../validators/lease.validator");
+const { getLeasePayments } = require("../controllers/payment.controller");
 
 router.use(protect, restrictTo("landlord", "admin"));
 
@@ -31,5 +32,6 @@ router.route("/:id").get(getLeaseById);
 router.post("/:id/renew", renewLeaseRules, validate, renewLease);
 router.patch("/:id/terminate", terminateLeaseRules, validate, terminateLease);
 router.patch("/:id/cancel", cancelLease);
+router.get("/:id/payments", getLeasePayments);
 
 module.exports = router;

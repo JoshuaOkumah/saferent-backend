@@ -133,6 +133,14 @@ const leaseSchema = new mongoose.Schema(
       trim: true,
       default: null,
     },
+    totalPaid: {
+      type: Number,
+      default: 0,
+    },
+    lastPaymentDate: {
+      type: Date,
+      default: null,
+    },
     documents: {
       type: [leaseDocumentSchema],
       default: [],

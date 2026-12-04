@@ -7,8 +7,13 @@ require("express-async-errors");
 const errorHandler = require("./middleware/errorHandler");
 const sanitizeBody = require("./middleware/sanitize");
 const { globalLimiter } = require("./middleware/rateLimiter");
+const { getTrustedProxySetting } = require("./config/trustProxy");
 
 const app = express();
+
+// A BFF/reverse proxy may forward a client address for rate limiting. Trust
+// only explicitly configured proxy addresses; defaults to Express's safe false.
+app.set("trust proxy", getTrustedProxySetting());
 
 // ─── Security ─────────────────────────────────────────────────────────────────
 app.use(helmet());
@@ -24,6 +29,14 @@ app.use(globalLimiter);
 
 // ─── Logging ──────────────────────────────────────────────────────────────────
 app.use(morgan(process.env.NODE_ENV === "development" ? "dev" : "tiny"));
+
+// ─── Webhook route MUST come before express.json() ────────────────────────────
+// Raw body is required for signature verification
+app.use(
+  "/api/webhooks",
+  express.raw({ type: "application/json" }),
+  require("./routes/webhook.routes"),
+);
 
 // ─── Body parsing ─────────────────────────────────────────────────────────────
 app.use(express.json());
@@ -46,6 +59,7 @@ app.use("/api/units", require("./routes/unit.routes"));
 app.use("/api/tenants", require("./routes/tenant.routes"));
 app.use("/api/leases", require("./routes/lease.routes"));
 app.use("/api/agreements", require("./routes/agreement.routes"));
+app.use("/api/payments", require("./routes/payment.routes"));
 
 // ─── 404 handler ──────────────────────────────────────────────────────────────
 app.use((req, res) => {

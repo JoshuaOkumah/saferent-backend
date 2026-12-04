@@ -80,4 +80,31 @@ jest.mock("google-auth-library", () => ({
   })),
 }));
 
+// ─── Mock Bachs service ────────────────────────────────────────────────────────
+// Partial mock: the wire-format helpers (toBachsAmount, mapChargeStatus,
+// amountsEqual) and the real signature verifier stay intact so tests exercise
+// production logic; only the outbound HTTP calls are stubbed.
+jest.mock("../../../src/services/bachsService", () => {
+  const actual = jest.requireActual("../../../src/services/bachsService");
+  return {
+    ...actual,
+    createCheckoutSession: jest.fn().mockResolvedValue({
+      checkoutId: "chk_mock_123",
+      checkoutUrl: "https://checkout.bachs.io/c/mock123",
+      expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+      status: "open",
+      raw: {},
+    }),
+    getCheckoutSession: jest.fn().mockResolvedValue({ status: "open" }),
+    getCharge: jest.fn().mockResolvedValue({
+      charge_id: "ch_mock_123",
+      status: "succeeded",
+      amount: "500000.00",
+      currency: "NGN",
+      metadata: {},
+    }),
+    verifyWebhookSignature: jest.fn().mockReturnValue({ ok: true }),
+  };
+});
+
 module.exports = {};

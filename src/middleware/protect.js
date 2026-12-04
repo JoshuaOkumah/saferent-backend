@@ -26,6 +26,12 @@ const protect = async (req, res, next) => {
     throw new ApiError(401, "User belonging to this token no longer exists.");
   }
 
+  // A signed JWT must not keep an archived/suspended account authorized until
+  // expiry. This is account-state enforcement, not token revocation.
+  if (user.accountStatus === "Suspended") {
+    throw new ApiError(403, "This account is suspended. Please contact RentSafe support.");
+  }
+
   req.user = { id: user._id, role: user.role };
   next();
 };
