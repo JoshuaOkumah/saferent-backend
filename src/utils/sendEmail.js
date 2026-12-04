@@ -1,7 +1,6 @@
 const transporter = require("../config/email");
 
 const sendEmail = async ({ to, subject, html }) => {
-  console.log("Sending OTP to:", to);
   const mailOptions = {
     from: `"RentSafe" <${process.env.EMAIL_USER}>`,
     to,
@@ -9,10 +8,7 @@ const sendEmail = async ({ to, subject, html }) => {
     html,
   };
 
-  const info = await transporter.sendMail(mailOptions);
-
-  console.log("MAIL INFO:");
-  console.log(info);
+  await transporter.sendMail(mailOptions);
 };
 
 // ─── Email Templates ──────────────────────────────────────────────────────────

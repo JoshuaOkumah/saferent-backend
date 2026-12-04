@@ -70,6 +70,7 @@ const paymentSchema = new mongoose.Schema(
       unique: true,
       index: true,
     },
+    // Bachs charge id (ch_...) for the successful/attempted collection
     bachsTransactionId: {
       type: String,
       sparse: true,
@@ -81,6 +82,12 @@ const paymentSchema = new mongoose.Schema(
     },
     checkoutUrl: {
       type: String,
+      default: null,
+    },
+    // When the Bachs checkout session lapses — used to decide whether an
+    // existing session can still be reused or a new one must be created.
+    checkoutExpiresAt: {
+      type: Date,
       default: null,
     },
     currency: {

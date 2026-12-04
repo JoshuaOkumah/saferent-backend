@@ -16,6 +16,7 @@
     "test:tenants": "jest tests/tenants --runInBand --forceExit",
     "test:leases": "jest tests/leases --runInBand --forceExit",
     "test:agreements": "jest tests/agreements --runInBand --forceExit",
+    "test:payments": "jest tests/payments --runInBand --forceExit",
     "test:integration": "jest tests/integration --runInBand --forceExit",
     "test:middleware": "jest tests/middleware --runInBand --forceExit",
     "test:utils": "jest tests/utils --runInBand --forceExit",

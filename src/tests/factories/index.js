@@ -6,6 +6,8 @@ const Unit = require("../../../src/models/Unit");
 const Lease = require("../../../src/models/Lease");
 const TenantInvitation = require("../../../src/models/TenantInvitation");
 const RentalAgreement = require("../../../src/models/RentalAgreement");
+const Payment = require("../../../src/models/Payment");
+const generateTransactionReference = require("../../../src/utils/generateTransactionReference");
 
 // ─── Property factory ─────────────────────────────────────────────────────────
 const createProperty = async (ownerId, overrides = {}) => {
@@ -226,6 +228,28 @@ const createInvitation = async (
   return { invitation, plain };
 };
 
+const createPayment = async (
+  leaseId,
+  tenantId,
+  landlordId,
+  unitId,
+  overrides = {},
+) => {
+  return Payment.create({
+    lease: leaseId,
+    tenant: tenantId,
+    landlord: landlordId,
+    unit: unitId,
+    amount: 500000,
+    month: 7,
+    year: 2026,
+    status: "pending",
+    transactionReference: generateTransactionReference(),
+    dueDate: new Date("2026-07-01"),
+    ...overrides,
+  });
+};
+
 // ─── Full stack factory — landlord + property + unit + tenant + lease ─────────
 const createFullStack = async () => {
   const landlord = await User.create({
@@ -283,5 +307,6 @@ module.exports = {
   createActiveLease,
   createAgreement,
   createInvitation,
+  createPayment,
   createFullStack,
 };
