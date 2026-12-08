@@ -5,6 +5,7 @@ const os = require("os");
 const { execSync } = require("child_process");
 const cloudinary = require("../config/cloudinary");
 const { toNairaWords } = require("../utils/numberToWords");
+const { instalmentAmount } = require("../utils/rent");
 const { sha256, formatDateLong, formatDateShort } = require("../utils/crypto");
 
 // ─── Template paths — shipped with the RentSafe backend ──────────────────────
@@ -53,13 +54,9 @@ const buildPlaceholders = ({
   const startDate = new Date(lease.startDate);
   const endDate = new Date(lease.endDate);
 
-  // Monthly instalment amount
-  const monthlyAmount =
-    lease.paymentFrequency === "Monthly"
-      ? lease.rentAmount
-      : lease.paymentFrequency === "Biannually"
-        ? lease.rentAmount / 2
-        : lease.rentAmount;
+  // rentAmount is the annual rent; this is what's paid each period
+  // (÷12 monthly, ÷2 bi-annually), the same amount payments charge.
+  const monthlyAmount = instalmentAmount(lease);
 
   // Bi-annual instalment dates
   const firstInstalment = formatDateShort(startDate);
@@ -190,6 +187,67 @@ const applyPlaceholders = (xml, placeholders) => {
   return result;
 };
 
+const escapeXml = (value) =>
+  String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+
+/**
+ * Fill "Label: ______" inside one paragraph. An empty value keeps the blank
+ * line, so a missing detail can still be written in rather than vanishing.
+ */
+const fillField = (para, label, value) => {
+  if (!value) return para;
+  const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // "RentSafe Landlord ID:" is one run in some templates; in others "RentSafe"
+  // is its own run and this one starts at " Landlord ID:".
+  return para.replace(
+    new RegExp(`(<w:t[^>]*>\\s*(?:RentSafe )?${escaped}: )_{3,}`),
+    (_, prefix) => `${prefix}${escapeXml(value)}`,
+  );
+};
+
+/**
+ * The party blocks (LANDLORD, TENANT, WITNESS 1/2) each repeat the same labels
+ * ("Name:", "Phone Number:"), so they're filled per paragraph, keyed by the
+ * block's heading, never by a document-wide pattern. Witness blocks stay blank:
+ * RentSafe holds no witness details. Signatures, signing dates and signature
+ * IDs are left for signing.
+ */
+const applyPartyBlocks = (xml, placeholders) => {
+  const parties = {
+    LANDLORD: {
+      name: placeholders["{{landlordName}}"],
+      address: ["Address", placeholders["{{landlordAddress}}"]],
+      phone: placeholders["{{landlordPhone}}"],
+      nin: placeholders["{{landlordNIN}}"],
+      id: ["Landlord ID", placeholders["{{rentSafeLandlordId}}"]],
+    },
+    TENANT: {
+      name: placeholders["{{tenantName}}"],
+      address: ["Address (current)", placeholders["{{tenantAddress}}"]],
+      phone: placeholders["{{tenantPhone}}"],
+      nin: placeholders["{{tenantNIN}}"],
+      id: ["Tenant ID", placeholders["{{rentSafeTenantId}}"]],
+    },
+  };
+
+  return xml.replace(/<w:p[ >][\s\S]*?<\/w:p>/g, (para) => {
+    const heading = (para.match(/<w:t[^>]*>([^<]*)<\/w:t>/) || [])[1];
+    const party = parties[heading && heading.trim()];
+    if (!party) return para;
+
+    let out = fillField(para, "Name", party.name);
+    out = fillField(out, party.address[0], party.address[1]);
+    out = fillField(out, "Phone Number", party.phone);
+    out = fillField(out, "NIN", party.nin);
+    // "RentSafe" and " Landlord ID: ___" can sit in separate runs.
+    out = fillField(out, party.id[0], party.id[1]);
+    return out;
+  });
+};
+
 /**
  * Replace sequential blank fields (______) using structured search.
  * More reliable than positional replacement — matches the XML run containing the blank.
@@ -198,34 +256,6 @@ const applySequentialBlanks = (xml, placeholders) => {
   // Map of text patterns to their replacement values
   const textReplacements = [
     // These match the exact text content in <w:t> elements
-    {
-      pattern: /Name: _{10,}/g,
-      replacement: `Name: ${placeholders["{{landlordName}}"]}`,
-      limit: 1,
-    },
-    {
-      pattern: /Address: _{10,}/g,
-      replacement: `Address: ${placeholders["{{landlordAddress}}"]}`,
-      limit: 1,
-    },
-    {
-      pattern: /Phone Number: _{10,}/g,
-      replacement: `Phone Number: ${placeholders["{{landlordPhone}}"]}`,
-      limit: 2,
-    },
-    {
-      pattern: /NIN: _{10,}/g,
-      replacement: `NIN: ${placeholders["{{landlordNIN}}"]}`,
-      limit: 2,
-    },
-    {
-      pattern: /RentSafe Landlord ID: _{10,}/g,
-      replacement: `RentSafe Landlord ID: ${placeholders["{{rentSafeLandlordId}}"]}`,
-    },
-    {
-      pattern: /RentSafe Tenant ID: _{10,}/g,
-      replacement: `RentSafe Tenant ID: ${placeholders["{{rentSafeTenantId}}"]}`,
-    },
     {
       pattern: /RentSafe Property ID: _{10,}/g,
       replacement: `RentSafe Property ID: ${placeholders["{{rentSafePropertyId}}"]}`,
@@ -252,18 +282,28 @@ const applySequentialBlanks = (xml, placeholders) => {
     },
   ];
 
-  let result = xml;
+  let result = applyPartyBlocks(xml, placeholders);
   for (const { pattern, replacement } of textReplacements) {
     result = result.replace(pattern, replacement);
   }
 
-  // Replace remaining long blank sequences with empty or context-based values
-  // ₦ amount blanks
+  // ₦ amount blanks: the first is the annual rent; any after it (monthly and
+  // bi-annual templates) are the instalment.
+  let amountBlanks = 0;
   result = result
-    .replace(/₦_{10,}/g, `₦${placeholders["{{rentAmount}}"].replace("₦", "")}`)
+    .replace(/₦_{10,}/g, () =>
+      amountBlanks++ === 0
+        ? placeholders["{{rentAmount}}"]
+        : placeholders["{{instalmentAmount}}"],
+    )
     .replace(
       /\(in words: _{10,} Naira only\)/g,
       `(in words: ${placeholders["{{rentAmountInWords}}"]})`,
+    )
+    // Monthly and bi-annual templates: "(_______________ Naira only)"
+    .replace(
+      /\(_{10,} Naira only\)/g,
+      `(${placeholders["{{rentAmountInWords}}"]})`,
     );
 
   return result;
