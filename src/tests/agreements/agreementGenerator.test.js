@@ -168,3 +168,114 @@ describe("agreement amounts", () => {
     expect(xml).toContain("₦425,000");
   });
 });
+
+// ─── Premises, state, terms and the landlord's account ──────────────────────
+
+const runs = (...texts) =>
+  `<w:p>${texts.map((t) => `<w:r><w:t xml:space="preserve">${t}</w:t></w:r>`).join("")}</w:p>`;
+const plain = (xml) => paragraphs(xml).map((p) => text(p).replace(/\|/g, ""));
+
+const TERMS_XML = [
+  runs("Property Address:", " __________________________________________________"),
+  runs("Unit Number / Description:", " ___________________________________________"),
+  runs("RentSafe", " Property ID:", " _______________________________________________"),
+  runs("3.2 Monthly rent shall be due on the ___ day of each calendar month, beginning on ________ 20__."),
+  runs("3.2 ", "First Instalment", " is due on or before: ________ 20__", "Second Instalment", " is due on or before: ________ 20__"),
+  runs("3.3 ", "All payments shall be made exclusively through the ", "RentSafe", " platform", " to the Tenant's dedicated virtual account:"),
+  runs("Virtual Account Number:", " ________________________", "Bank / Provider:", "Account Name:", " ______________________________"),
+  runs("4.4 Such conduct is a criminal offence under the ", "__________", " State Tenancy Law."),
+  runs("6.2 The Tenant is responsible for minor internal repairs and maintenance not exceeding ₦________ in value."),
+  runs("Stage 2 — Mediation:", " either party may refer the matter to the Lagos State Real Estate Transaction Department (or equivalent state body) for mediation."),
+  runs("10.3 the applicable tenancy laws of ________ State."),
+].join("");
+
+const fillTerms = ({ leaseOverrides = {}, propertyOverrides = {}, bankAccount } = {}) =>
+  plain(
+    applyPlaceholders(
+      TERMS_XML,
+      buildPlaceholders({
+        lease: { ...lease(new Date(2027, 0, 1), new Date(2027, 11, 31)), rentDueDay: 5, ...leaseOverrides },
+        landlord: {
+          ...landlord,
+          bankAccount:
+            bankAccount === undefined
+              ? { bankName: "Zenith Bank", accountNumber: "2012345678", accountName: "Chukwuma Nwosu" }
+              : bankAccount,
+        },
+        tenant,
+        property: { ...property, ...propertyOverrides },
+        unit: { unitNumber: "Flat 3B", unitType: "2 Bedroom" },
+        agreementReference: "RS-AGR-TEST",
+      }),
+    ),
+  );
+
+describe("agreement premises, state and terms", () => {
+  test("fills the premises when label and blank sit in separate runs", () => {
+    const [address, unitLine, propertyId] = fillTerms();
+    expect(address).toBe("Property Address: 14 Umuchima Road, Owerri, Imo");
+    expect(unitLine).toBe("Unit Number / Description: Flat 3B, 2 Bedroom");
+    expect(propertyId).toBe("RentSafe Property ID: property-1");
+  });
+
+  test("monthly: the due day and the first due date on or after the start", () => {
+    expect(fillTerms()[3]).toBe(
+      "3.2 Monthly rent shall be due on the 5th day of each calendar month, beginning on 5th January 2027.",
+    );
+    // Starting after the due day: the first due date is next month's.
+    const later = fillTerms({ leaseOverrides: { startDate: new Date(2027, 0, 10) } })[3];
+    expect(later).toContain("beginning on 5th February 2027");
+    // A start stored at UTC midnight on the due day itself is still that day.
+    const utc = fillTerms({ leaseOverrides: { startDate: new Date("2027-01-05"), rentDueDay: 5 } })[3];
+    expect(utc).toContain("beginning on 5th January 2027");
+  });
+
+  test("bi-annual: the start date, then six months later, held to month end", () => {
+    expect(fillTerms()[4]).toBe(
+      "3.2 First Instalment is due on or before: 1st January 2027Second Instalment is due on or before: 1st July 2027",
+    );
+    const endOfMonth = fillTerms({ leaseOverrides: { startDate: new Date(2027, 7, 31) } })[4];
+    expect(endOfMonth).toContain("Second Instalment is due on or before: 29th February 2028");
+  });
+
+  test("names the landlord's account and rewords clause 3.3 to match", () => {
+    const [, , , , , lead, account] = fillTerms();
+    expect(lead).toBe("3.3 All payments shall be made exclusively through the RentSafe platform into the Landlord's account:");
+    expect(account).toBe("Account Number: 2012345678Bank / Provider: Zenith BankAccount Name: Chukwuma Nwosu");
+  });
+
+  test("never moves one account detail into another's blank", () => {
+    const account = fillTerms({ bankAccount: { bankName: "", accountNumber: "2012345678", accountName: "Chukwuma Nwosu" } })[6];
+    expect(account).toBe("Account Number: 2012345678Bank / Provider:Account Name: Chukwuma Nwosu");
+  });
+
+  test("names the property's state in the law, mediation and governing-law clauses", () => {
+    const lines = fillTerms();
+    expect(lines[7]).toContain("under the Imo State Tenancy Law.");
+    expect(lines[9]).toContain("refer the matter to the body responsible for real estate transactions in Imo State for mediation.");
+    expect(lines[9]).not.toContain("Lagos");
+    expect(lines[10]).toBe("10.3 the applicable tenancy laws of Imo State.");
+  });
+
+  test("keeps the Lagos department for Lagos properties, and reads a stored 'Lagos State'", () => {
+    const lines = fillTerms({ propertyOverrides: { state: "Lagos State" } });
+    expect(lines[7]).toContain("under the Lagos State Tenancy Law.");
+    expect(lines[9]).toContain("refer the matter to the Lagos State Real Estate Transaction Department for mediation.");
+  });
+
+  test("the FCT is a territory, not a state", () => {
+    const lines = fillTerms({ propertyOverrides: { state: "FCT" } });
+    expect(lines[7]).toContain("under the Federal Capital Territory Tenancy Law.");
+    expect(lines[9]).toContain("real estate transactions in the Federal Capital Territory for mediation.");
+    expect(lines[10]).toBe("10.3 the applicable tenancy laws of Federal Capital Territory.");
+  });
+
+  test("minor repairs: ₦50,000 by default, or the lease's own limit", () => {
+    expect(fillTerms()[8]).toContain("not exceeding ₦50,000 in value");
+    expect(fillTerms({ leaseOverrides: { minorRepairsLimit: 75000 } })[8]).toContain("not exceeding ₦75,000 in value");
+  });
+
+  test("leaves no blanks once the lease, property and account are complete", () => {
+    expect(fillTerms().join("\n")).not.toMatch(/_{3}|20__/);
+  });
+});

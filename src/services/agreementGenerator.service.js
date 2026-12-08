@@ -18,13 +18,13 @@ const TEMPLATES = {
 /**
  * Select the correct template based on payment frequency.
  * Monthly → monthly.docx
- * Quarterly / Biannually → biannual.docx
+ * Biannually → biannual.docx
  * Annually → annual.docx
+ * There is no quarterly template, so Quarterly isn't an allowed frequency.
  */
 const selectTemplate = (paymentFrequency) => {
   if (paymentFrequency === "Monthly") return TEMPLATES.Monthly;
-  if (paymentFrequency === "Biannually" || paymentFrequency === "Quarterly")
-    return TEMPLATES.Biannually;
+  if (paymentFrequency === "Biannually") return TEMPLATES.Biannually;
   if (paymentFrequency === "Annually") return TEMPLATES.Annually;
   return TEMPLATES.Annually; // safe default
 };
@@ -34,9 +34,50 @@ const selectTemplate = (paymentFrequency) => {
  */
 const getAgreementType = (paymentFrequency) => {
   if (paymentFrequency === "Monthly") return "Monthly";
-  if (paymentFrequency === "Biannually" || paymentFrequency === "Quarterly")
-    return "Biannually";
+  if (paymentFrequency === "Biannually") return "Biannually";
   return "Annually";
+};
+
+/** Default ceiling on the tenant's minor repairs, when the lease sets none. */
+const DEFAULT_MINOR_REPAIRS_LIMIT = 50000;
+
+const naira = (amount) => `₦${amount.toLocaleString("en-NG")}`;
+
+/** 1st, 2nd, 3rd, 4th … 21st, 22nd */
+const ordinal = (n) => {
+  const suffixes = ["th", "st", "nd", "rd"];
+  const v = n % 100;
+  return `${n}${suffixes[(v - 20) % 10] || suffixes[v] || suffixes[0]}`;
+};
+
+/** The same day some months later, held to the last day of a shorter month. */
+const addMonths = (date, months) => {
+  const target = new Date(date.getFullYear(), date.getMonth() + months, 1);
+  const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
+  target.setDate(Math.min(date.getDate(), lastDay));
+  return target;
+};
+
+/**
+ * The first monthly due date on or after the start: the rentDueDay of the
+ * start month, or of the next month if that day has passed. Compared by
+ * calendar day, so a start stored at UTC midnight never shifts it.
+ */
+const firstDueDate = (startDate, rentDueDay) => {
+  const month = rentDueDay >= startDate.getDate() ? startDate.getMonth() : startDate.getMonth() + 1;
+  return new Date(startDate.getFullYear(), month, rentDueDay);
+};
+
+/**
+ * The property's state as the agreement names it. Values may be stored with
+ * or without " State"; the FCT is a territory, not a state.
+ */
+const stateFor = (state) => {
+  const name = String(state || "").trim().replace(/\s+State$/i, "");
+  if (/^(fct|federal capital territory|abuja)$/i.test(name)) {
+    return { name: "Federal Capital Territory", isTerritory: true };
+  }
+  return { name, isTerritory: false };
 };
 
 /**
@@ -58,11 +99,12 @@ const buildPlaceholders = ({
   // (÷12 monthly, ÷2 bi-annually), the same amount payments charge.
   const monthlyAmount = instalmentAmount(lease);
 
-  // Bi-annual instalment dates
+  // Bi-annual instalment dates: the start, and six months after it
   const firstInstalment = formatDateShort(startDate);
-  const secondInstalmentDate = new Date(startDate);
-  secondInstalmentDate.setMonth(secondInstalmentDate.getMonth() + 6);
-  const secondInstalment = formatDateShort(secondInstalmentDate);
+  const secondInstalment = formatDateShort(addMonths(startDate, 6));
+
+  const bank = landlord.bankAccount || {};
+  const state = stateFor(property.state);
 
   return {
     // Agreement meta
@@ -95,6 +137,12 @@ const buildPlaceholders = ({
 
     // Unit
     "{{unitNumber}}": unit.unitNumber || "",
+    "{{unitDescription}}": [unit.unitNumber, unit.unitType].filter(Boolean).join(", "),
+
+    // The landlord's account, where rent is paid
+    "{{bankName}}": bank.bankName || "",
+    "{{accountNumber}}": bank.accountNumber || "",
+    "{{accountName}}": bank.accountName || "",
 
     // Lease dates
     "{{startDate}}": formatDateShort(startDate),
@@ -122,6 +170,9 @@ const buildPlaceholders = ({
       ? `₦${lease.serviceCharge.toLocaleString("en-NG")}`
       : "N/A",
     "{{rentDueDay}}": lease.rentDueDay.toString(),
+    "{{rentDueDayOrdinal}}": ordinal(lease.rentDueDay),
+    "{{firstRentDueDate}}": formatDateShort(firstDueDate(startDate, lease.rentDueDay)),
+    "{{minorRepairsLimit}}": naira(lease.minorRepairsLimit ?? DEFAULT_MINOR_REPAIRS_LIMIT),
     "{{gracePeriodDays}}": lease.gracePeriod.toString(),
     "{{noticePeriodDays}}": lease.noticePeriod.toString(),
 
@@ -133,6 +184,8 @@ const buildPlaceholders = ({
 
     // State (extracted from property)
     "{{state}}": property.state || "",
+    "{{stateName}}": state.name,
+    "{{stateIsTerritory}}": state.isTerritory,
 
     // Signature placeholders (filled at signing time, left blank in initial generation)
     "{{landlordSignatureId}}": "",
@@ -194,18 +247,88 @@ const escapeXml = (value) =>
     .replace(/>/g, "&gt;");
 
 /**
- * Fill "Label: ______" inside one paragraph. An empty value keeps the blank
- * line, so a missing detail can still be written in rather than vanishing.
+ * Fill "Label: ______". An empty value keeps the blank line, so a missing
+ * detail can still be written in rather than vanishing.
+ *
+ * The blank may share the label's run ("Name: ____") or start the next one
+ * ("Property Address:" | " ____"), and "RentSafe" may be a run of its own.
+ * Only tags and spaces may sit between label and blank, so a label with no
+ * blank of its own never takes the next field's.
  */
-const fillField = (para, label, value) => {
-  if (!value) return para;
+const fillField = (xml, label, value) => {
+  if (!value) return xml;
   const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  // "RentSafe Landlord ID:" is one run in some templates; in others "RentSafe"
-  // is its own run and this one starts at " Landlord ID:".
-  return para.replace(
-    new RegExp(`(<w:t[^>]*>\\s*(?:RentSafe )?${escaped}: )_{3,}`),
-    (_, prefix) => `${prefix}${escapeXml(value)}`,
+  return xml.replace(
+    new RegExp(`(<w:t[^>]*>\\s*(?:RentSafe )?${escaped}:)((?:\\s|<[^>]+>)*)_{3,}`),
+    (_, labelText, between) => `${labelText}${between}${escapeXml(value)}`,
   );
+};
+
+/**
+ * Fill the state wherever the template reads "the ____ State Tenancy Law" or
+ * "tenancy laws of ____ State", and name the property's own state in the
+ * mediation clause, which the templates write for Lagos.
+ */
+const applyState = (xml, placeholders) => {
+  const name = placeholders["{{stateName}}"];
+  if (!name) return xml;
+  const territory = placeholders["{{stateIsTerritory}}"];
+  const where = territory ? "the Federal Capital Territory" : `${name} State`;
+
+  return xml
+    .replace(/_{3,}((?:<[^>]+>)*\s?State\b)/g, (_, after) =>
+      // "the Federal Capital Territory Tenancy Law", not "… Territory State …"
+      territory ? `${escapeXml(name)}${after.replace(/\s?State\b/, "")}` : `${escapeXml(name)}${after}`,
+    )
+    .replace(
+      /the Lagos State Real Estate Transaction Department \(or equivalent state body\)/g,
+      name === "Lagos"
+        ? "the Lagos State Real Estate Transaction Department"
+        : `the body responsible for real estate transactions in ${escapeXml(where)}`,
+    );
+};
+
+/** Due dates, the repairs limit and the landlord's account. */
+const applyTerms = (xml, placeholders) => {
+  let instalments = 0;
+  const instalmentDates = [placeholders["{{firstInstalmentDate}}"], placeholders["{{secondInstalmentDate}}"]];
+  let result = xml
+    // Monthly 3.2
+    .replace(
+      /due on the ___ day of each calendar month, beginning on ________ 20__/g,
+      `due on the ${placeholders["{{rentDueDayOrdinal}}"]} day of each calendar month, beginning on ${placeholders["{{firstRentDueDate}}"]}`,
+    )
+    // Bi-annual 3.2: the start date, then six months later
+    .replace(/due on or before: ________ 20__/g, (match) => {
+      const date = instalmentDates[instalments++];
+      return date ? `due on or before: ${date}` : match;
+    })
+    // 6.2
+    .replace(
+      /not exceeding ₦_{3,} in value/g,
+      `not exceeding ${placeholders["{{minorRepairsLimit}}"]} in value`,
+    );
+
+  // Rent is paid into the landlord's own account. The templates describe a
+  // RentSafe virtual account for the tenant, so clause 3.3 is reworded to match.
+  if (placeholders["{{accountNumber}}"]) {
+    result = result
+      .replace(
+        / to the Tenant(?:'|&apos;|’)s dedicated virtual account(?: number assigned by RentSafe)?:/g,
+        " into the Landlord's account:",
+      )
+      .replace(/(<w:t[^>]*>)Virtual Account Number:/, "$1Account Number:");
+  }
+  result = fillField(result, "Account Number", placeholders["{{accountNumber}}"]);
+  result = fillField(result, "Account Name", placeholders["{{accountName}}"]);
+  // "Bank / Provider:" has no blank in the templates; the name follows the label.
+  if (placeholders["{{bankName}}"]) {
+    result = result.replace(
+      /(<w:t[^>]*>)Bank \/ Provider:(<\/w:t>)/,
+      (_, open, close) => `${open}Bank / Provider: ${escapeXml(placeholders["{{bankName}}"])}${close}`,
+    );
+  }
+  return result;
 };
 
 /**
@@ -257,18 +380,6 @@ const applySequentialBlanks = (xml, placeholders) => {
   const textReplacements = [
     // These match the exact text content in <w:t> elements
     {
-      pattern: /RentSafe Property ID: _{10,}/g,
-      replacement: `RentSafe Property ID: ${placeholders["{{rentSafePropertyId}}"]}`,
-    },
-    {
-      pattern: /Property Address: _{10,}/g,
-      replacement: `Property Address: ${placeholders["{{propertyAddress}}"]}`,
-    },
-    {
-      pattern: /Unit Number \/ Description: _{10,}/g,
-      replacement: `Unit Number / Description: ${placeholders["{{unitNumber}}"]}`,
-    },
-    {
       pattern: /RS-AGR-_{10,}/g,
       replacement: `${placeholders["{{agreementReference}}"]}`,
     },
@@ -283,6 +394,12 @@ const applySequentialBlanks = (xml, placeholders) => {
   ];
 
   let result = applyPartyBlocks(xml, placeholders);
+  // The premises. Label and blank sit in separate runs in every template.
+  result = fillField(result, "Property Address", placeholders["{{propertyAddress}}"]);
+  result = fillField(result, "Unit Number / Description", placeholders["{{unitDescription}}"]);
+  result = fillField(result, "Property ID", placeholders["{{rentSafePropertyId}}"]);
+  result = applyState(result, placeholders);
+  result = applyTerms(result, placeholders);
   for (const { pattern, replacement } of textReplacements) {
     result = result.replace(pattern, replacement);
   }

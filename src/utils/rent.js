@@ -3,7 +3,6 @@
 
 const PERIODS_PER_YEAR = {
   Monthly: 12,
-  Quarterly: 4,
   Biannually: 2,
   Annually: 1,
 };

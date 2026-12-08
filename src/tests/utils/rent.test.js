@@ -7,7 +7,6 @@ describe("instalmentAmount", () => {
 
   test.each([
     ["Monthly", 70833.33],
-    ["Quarterly", 212500],
     ["Biannually", 425000],
     ["Annually", 850000],
   ])("%s", (frequency, expected) => {

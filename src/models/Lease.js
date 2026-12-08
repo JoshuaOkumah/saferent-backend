@@ -70,10 +70,17 @@ const leaseSchema = new mongoose.Schema(
       default: 0,
       min: [0, "Service charge cannot be negative"],
     },
+    // No Quarterly: there is no quarterly agreement template.
     paymentFrequency: {
       type: String,
-      enum: ["Monthly", "Quarterly", "Biannually", "Annually"],
+      enum: ["Monthly", "Biannually", "Annually"],
       default: "Monthly",
+    },
+    // The most the tenant pays for a minor repair (agreement clause 6.2).
+    minorRepairsLimit: {
+      type: Number,
+      default: 50000,
+      min: [0, "Minor repairs limit cannot be negative"],
     },
     rentDueDay: {
       type: Number,

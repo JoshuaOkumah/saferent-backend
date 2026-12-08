@@ -66,7 +66,7 @@ const computeDueDate = (lease, month, year) => {
 /**
  * Rent owed for a period. Derived from the lease — the client never supplies
  * an amount. A lease's rentAmount is annual, so a period owes its share
- * (÷12 monthly, ÷4 quarterly, ÷2 bi-annually). Isolated so proration/partial
+ * (÷12 monthly, ÷2 bi-annually). Isolated so proration/partial
  * payments can be added later.
  */
 const computeAmountDue = (lease) => instalmentAmount(lease);

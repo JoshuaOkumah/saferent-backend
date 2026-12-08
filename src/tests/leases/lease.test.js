@@ -59,6 +59,32 @@ describe("Lease Endpoints", () => {
       expect(res.body.data.leaseNumber).toMatch(/^LS-\d{4}-\d{4}$/);
     });
 
+    test("400 — refused without a saved bank account", async () => {
+      await require("../../../src/models/User").updateOne(
+        { _id: landlord._id },
+        { $set: { bankAccount: null } },
+      );
+      const res = await api.post("/api/leases", leasePayload(), token);
+      expect(res.status).toBe(400);
+      expect(res.body.message).toMatch(/add your bank account in your profile first/i);
+      expect(await Lease.countDocuments({ unit: unit._id })).toBe(0);
+    });
+
+    test("400 — Quarterly is not a payment frequency", async () => {
+      const res = await api.post(
+        "/api/leases",
+        { ...leasePayload(), paymentFrequency: "Quarterly" },
+        token,
+      );
+      expect(res.status).toBe(400);
+    });
+
+    test("saves a minor repairs limit", async () => {
+      const res = await api.post("/api/leases", { ...leasePayload(), minorRepairsLimit: 30000 }, token);
+      expect(res.status).toBe(201);
+      expect(res.body.data.minorRepairsLimit).toBe(30000);
+    });
+
     test("unit remains VACANT after lease creation", async () => {
       await api.post("/api/leases", leasePayload(), token);
       const updatedUnit = await Unit.findById(unit._id);

@@ -170,6 +170,8 @@ describe("Profile Endpoints", () => {
     });
 
     test("400 — no bank account to delete", async () => {
+      // Test landlords come with a bank account; this one has none.
+      await api.delete("/api/profile/bank-account", token);
       const res = await api.delete("/api/profile/bank-account", token);
       expect(res.status).toBe(400);
       expect(res.body.message).toMatch(/no bank account/i);
