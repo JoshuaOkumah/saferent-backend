@@ -123,6 +123,17 @@ const bulkCreateUnits = async (req, res) => {
   });
 };
 
+// A unit's tenant is a Tenant record (firstName, lastName); responses give it a
+// single `name` as well, alongside email and phone.
+const TENANT_FIELDS = "firstName lastName email phone";
+const withTenantName = (unit) => {
+  const data = unit.toObject();
+  if (data.tenant) {
+    data.tenant.name = `${data.tenant.firstName} ${data.tenant.lastName}`.trim();
+  }
+  return data;
+};
+
 // ─── GET /api/properties/:propertyId/units ────────────────────────────────────
 const getUnits = async (req, res) => {
   const { propertyId } = req.params;
@@ -133,13 +144,13 @@ const getUnits = async (req, res) => {
   if (status) filter.status = status;
 
   const units = await Unit.find(filter)
-    .populate("tenant", "name email phone")
+    .populate("tenant", TENANT_FIELDS)
     .sort({ unitNumber: 1 });
 
   res.status(200).json({
     success: true,
     count: units.length,
-    data: units,
+    data: units.map(withTenantName),
   });
 };
 
@@ -147,11 +158,11 @@ const getUnits = async (req, res) => {
 const getUnitById = async (req, res) => {
   const unit = await Unit.findOne({ _id: req.params.id, owner: req.user.id })
     .populate("property", "name address")
-    .populate("tenant", "name email phone");
+    .populate("tenant", TENANT_FIELDS);
 
   if (!unit) throw new ApiError(404, "Unit not found");
 
-  res.status(200).json({ success: true, data: unit });
+  res.status(200).json({ success: true, data: withTenantName(unit) });
 };
 
 // ─── PUT /api/units/:id ───────────────────────────────────────────────────────

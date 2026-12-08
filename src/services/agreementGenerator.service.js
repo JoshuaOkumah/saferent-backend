@@ -105,11 +105,13 @@ const buildPlaceholders = ({
     "{{startDateDay}}": startDate.getDate().toString(),
     "{{startDateMonth}}": startDate.toLocaleString("en-NG", { month: "long" }),
     "{{startDateYear}}": startDate.getFullYear().toString().slice(-2),
+    "{{startDateFullYear}}": startDate.getFullYear().toString(),
     "{{endDate}}": formatDateShort(endDate),
     "{{endDateLong}}": formatDateLong(endDate),
     "{{endDateDay}}": endDate.getDate().toString(),
     "{{endDateMonth}}": endDate.toLocaleString("en-NG", { month: "long" }),
     "{{endDateYear}}": endDate.getFullYear().toString().slice(-2),
+    "{{endDateFullYear}}": endDate.getFullYear().toString(),
 
     // Financial
     "{{rentAmount}}": `₦${lease.rentAmount.toLocaleString("en-NG")}`,
@@ -161,21 +163,25 @@ const applyPlaceholders = (xml, placeholders) => {
   }
 
   // Second pass: replace the original document blanks
-  // These are the ___ style blanks from the original templates
+  // These are the ___ style blanks from the original templates.
+  // Years come from the lease's own dates, never from today. The commencement
+  // and expiry blanks run first: the general agreement-date pattern below
+  // would otherwise match inside them and fill both with the start date.
   result = result
-    // Agreement date blanks
-    .replace(
-      /the ___ day of ________ 20__/g,
-      `the ${placeholders["{{startDateDay}}"]} day of ${placeholders["{{startDateMonth}}"]} ${new Date(placeholders["{{startDate}}"] || Date.now()).getFullYear()}`,
-    )
     // Commencement date blanks in body
     .replace(
       /shall commence on the ___ day of ________ 20__/g,
-      `shall commence on the ${placeholders["{{startDateDay}}"]} day of ${placeholders["{{startDateMonth}}"]} ${new Date().getFullYear()}`,
+      `shall commence on the ${placeholders["{{startDateDay}}"]} day of ${placeholders["{{startDateMonth}}"]} ${placeholders["{{startDateFullYear}}"]}`,
     )
     .replace(
       /shall expire on the ___ day of ________ 20__/g,
-      `shall expire on the ${placeholders["{{endDateDay}}"]} day of ${placeholders["{{endDateMonth}}"]} ${new Date().getFullYear() + 1}`,
+      `shall expire on the ${placeholders["{{endDateDay}}"]} day of ${placeholders["{{endDateMonth}}"]} ${placeholders["{{endDateFullYear}}"]}`,
+    )
+    // Agreement date blanks ("made on the ___ day of ________ 20__"): dated
+    // from the lease start, like the agreementDate* placeholders.
+    .replace(
+      /the ___ day of ________ 20__/g,
+      `the ${placeholders["{{agreementDateDay}}"]} day of ${placeholders["{{agreementDateMonth}}"]} ${placeholders["{{startDateFullYear}}"]}`,
     );
 
   // Replace landlord fields (______ style blanks in sequence)
@@ -383,6 +389,9 @@ const generateAgreementPDF = async ({
 
 module.exports = {
   generateAgreementPDF,
+  // Exported for tests.
+  buildPlaceholders,
+  applyPlaceholders,
   getAgreementType,
   selectTemplate,
 };

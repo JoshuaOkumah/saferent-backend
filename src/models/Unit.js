@@ -60,9 +60,11 @@ const unitSchema = new mongoose.Schema(
       enum: ["Vacant", "Occupied", "Reserved", "Under Maintenance"],
       default: "Vacant",
     },
+    // The Tenant record (not the tenant's User account): lease activation and
+    // transfers store the lease's tenant here.
     tenant: {
       type: mongoose.Schema.Types.ObjectId,
-      ref: "User",
+      ref: "Tenant",
       default: null,
     },
     notes: {
