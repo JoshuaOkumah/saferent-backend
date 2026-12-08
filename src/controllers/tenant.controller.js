@@ -125,12 +125,20 @@ const resendInvitation = async (req, res) => {
 
   const landlord = await User.findById(req.user.id);
 
-  // Get active lease to pull property/unit context
-  const lease = await Lease.findOne({ tenant: tenant._id, status: "Active" })
+  // The lease gives the invitation its property and unit. A tenant who hasn't
+  // activated yet usually has a Pending lease: it stays Pending until both
+  // parties sign, and the tenant can't sign before activating.
+  const lease = await Lease.findOne({
+    tenant: tenant._id,
+    status: { $in: ["Pending", "Active"] },
+  })
+    .sort({ createdAt: -1 })
     .populate("property", "name")
     .populate("unit", "unitNumber");
 
-  if (!lease) throw new ApiError(400, "No active lease found for this tenant");
+  if (!lease) {
+    throw new ApiError(400, "No pending or active lease found for this tenant");
+  }
 
   // Cancel all previous pending invitations
   await TenantInvitation.updateMany(
