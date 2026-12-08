@@ -8,6 +8,7 @@ const bachsService = require("./bachsService");
 const bachsConfig = require("../config/bachs");
 const { logActivity } = require("./activityLog.service");
 const ApiError = require("../utils/ApiError");
+const { instalmentAmount } = require("../utils/rent");
 
 /**
  * RentSafe payment domain.
@@ -64,9 +65,11 @@ const computeDueDate = (lease, month, year) => {
 
 /**
  * Rent owed for a period. Derived from the lease — the client never supplies
- * an amount. Isolated so proration/partial payments can be added later.
+ * an amount. A lease's rentAmount is annual, so a period owes its share
+ * (÷12 monthly, ÷2 bi-annually). Isolated so proration/partial
+ * payments can be added later.
  */
-const computeAmountDue = (lease) => lease.rentAmount;
+const computeAmountDue = (lease) => instalmentAmount(lease);
 
 /**
  * Validate the amount/currency RentSafe is about to charge.

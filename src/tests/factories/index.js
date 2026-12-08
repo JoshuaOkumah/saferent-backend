@@ -261,6 +261,11 @@ const createFullStack = async () => {
     provider: "local",
     isVerified: true,
     accountStatus: "Active",
+    bankAccount: {
+      bankName: "Zenith Bank",
+      accountNumber: "2012345678",
+      accountName: "Stack Landlord",
+    },
   });
 
   const property = await createProperty(landlord._id);

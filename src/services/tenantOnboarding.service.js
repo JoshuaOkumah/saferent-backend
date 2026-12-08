@@ -258,7 +258,10 @@ const Property = require("../models/Property");
 const TenantInvitation = require("../models/TenantInvitation");
 const RentalAgreement = require("../models/RentalAgreement");
 const ApiError = require("../utils/ApiError");
-const { createAgreement } = require("./agreement.service");
+const {
+  createAgreement,
+  assertLandlordBankAccount,
+} = require("./agreement.service");
 const { generateSecureToken } = require("../utils/token");
 const {
   generateLeaseNumber,
@@ -308,7 +311,12 @@ const onboardTenant = async ({
     renewalOption,
     leaseNotes,
     agreementType,
+    minorRepairsLimit,
   } = leaseData;
+
+  // ── 0. The agreement needs the landlord's bank account ────────────────────
+  // Checked first, so nothing is created for an agreement that can't be issued.
+  await assertLandlordBankAccount(landlordId);
 
   // ── 1. Verify property ────────────────────────────────────────────────────
   const property = await Property.findOne({
@@ -435,6 +443,7 @@ const onboardTenant = async ({
     gracePeriod: gracePeriod ?? 7,
     noticePeriod: noticePeriod ?? 30,
     renewalOption: renewalOption ?? true,
+    minorRepairsLimit,
     notes: leaseNotes || null,
     status: "Pending", // ← NOT Active
     // Unit is NOT touched here — stays Vacant until both parties sign

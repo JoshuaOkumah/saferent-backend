@@ -48,6 +48,26 @@ const parseUserAgent = (userAgent = "") => {
   return { browser, operatingSystem, deviceType };
 };
 
+const BANK_ACCOUNT_REQUIRED =
+  "Add your bank account in your profile first. The tenancy agreement names the account your tenant pays rent into.";
+
+/**
+ * A landlord can only issue a tenancy agreement once their bank account is
+ * saved: the agreement names it as the account rent is paid into, and must
+ * never go out with that blank. Takes the landlord document or their id.
+ */
+const assertLandlordBankAccount = async (landlordOrId, session = null) => {
+  const landlord =
+    landlordOrId instanceof User
+      ? landlordOrId
+      : await User.findById(landlordOrId).select("bankAccount").session(session);
+  const account = landlord && landlord.bankAccount;
+  if (!account || !account.bankName || !account.accountNumber || !account.accountName) {
+    throw new ApiError(400, BANK_ACCOUNT_REQUIRED);
+  }
+  return landlord;
+};
+
 /**
  * Create a new agreement for a lease.
  * Called immediately after lease creation.
@@ -64,6 +84,8 @@ const createAgreement = async (leaseId, session = null) => {
     Property.findById(lease.property).session(session),
     Unit.findById(lease.unit).session(session),
   ]);
+
+  await assertLandlordBankAccount(landlord, session);
 
   const agreementReference = await generateAgreementReference(RentalAgreement);
   const agreementType = getAgreementType(lease.paymentFrequency);
@@ -167,6 +189,8 @@ const regenerateAgreement = async (
     Property.findById(lease.property),
     Unit.findById(lease.unit),
   ]);
+
+  await assertLandlordBankAccount(landlord);
 
   // Archive all current active versions
   agreement.versions.forEach((v) => {
@@ -523,6 +547,7 @@ const voidAgreement = async (leaseId, actorId = null, session = null) => {
 };
 
 module.exports = {
+  assertLandlordBankAccount,
   createAgreement,
   regenerateAgreement,
   verifyAgreementIntegrity,

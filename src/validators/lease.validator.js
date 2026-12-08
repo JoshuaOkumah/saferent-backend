@@ -39,8 +39,8 @@ const createLeaseRules = [
     .withMessage("Rent amount cannot be negative"),
   body("paymentFrequency")
     .optional()
-    .isIn(["Monthly", "Quarterly", "Biannually", "Annually"])
-    .withMessage("Invalid payment frequency"),
+    .isIn(["Monthly", "Biannually", "Annually"])
+    .withMessage("Payment frequency must be Monthly, Biannually or Annually"),
   body("rentDueDay")
     .optional()
     .isInt({ min: 1, max: 28 })
@@ -53,6 +53,10 @@ const createLeaseRules = [
     .optional()
     .isInt({ min: 0 })
     .withMessage("Notice period cannot be negative"),
+  body("minorRepairsLimit")
+    .optional()
+    .isFloat({ min: 0 })
+    .withMessage("Minor repairs limit cannot be negative"),
 ];
 
 const renewLeaseRules = [

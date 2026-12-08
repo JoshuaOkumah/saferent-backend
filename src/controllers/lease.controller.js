@@ -4,7 +4,10 @@ const Unit = require("../models/Unit");
 const Property = require("../models/Property");
 const RentalAgreement = require("../models/RentalAgreement");
 const ApiError = require("../utils/ApiError");
-const { createAgreement } = require("../services/agreement.service");
+const {
+  createAgreement,
+  assertLandlordBankAccount,
+} = require("../services/agreement.service");
 const { voidAgreement } = require("../services/agreement.service");
 const { logActivity } = require("../services/activityLog.service");
 const {
@@ -175,8 +178,12 @@ const createLease = async (req, res) => {
     gracePeriod,
     noticePeriod,
     renewalOption,
+    minorRepairsLimit,
     notes,
   } = req.body;
+
+  // The agreement needs the landlord's bank account; check before creating anything.
+  await assertLandlordBankAccount(req.user.id);
 
   const tenant = await Tenant.findOne({ _id: tenantId, owner: req.user.id });
   if (!tenant) throw new ApiError(404, "Tenant not found");
@@ -264,6 +271,7 @@ const createLease = async (req, res) => {
     gracePeriod: gracePeriod ?? 7,
     noticePeriod: noticePeriod ?? 30,
     renewalOption: renewalOption ?? true,
+    minorRepairsLimit,
     notes: notes || null,
     status: "Pending", // ← PENDING until both parties sign
     // Unit is NOT touched here
@@ -526,6 +534,7 @@ const renewLease = async (req, res) => {
     noticePeriod: oldLease.noticePeriod,
     currency: oldLease.currency,
     renewalOption: oldLease.renewalOption,
+    minorRepairsLimit: oldLease.minorRepairsLimit,
     renewedFrom: oldLease._id,
     notes: notes || null,
     status: "Active",

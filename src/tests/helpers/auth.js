@@ -17,6 +17,13 @@ const createLandlord = async (overrides = {}) => {
     provider: "local",
     isVerified: true,
     accountStatus: "Active",
+    // A saved bank account: landlords need one to issue tenancy agreements.
+    // Pass { bankAccount: null } to test a landlord without one.
+    bankAccount: {
+      bankName: "Zenith Bank",
+      accountNumber: "2012345678",
+      accountName: "Test Landlord",
+    },
     ...overrides,
   };
   return User.create(data);

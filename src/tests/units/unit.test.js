@@ -213,6 +213,35 @@ describe("Unit Endpoints", () => {
       expect(res.body.data.every((u) => u.status === "Vacant")).toBe(true);
     });
 
+    test("200 — fills each unit's tenant from its Tenant record", async () => {
+      const tenant = await createTenant(landlord._id, {
+        firstName: "Adaeze",
+        lastName: "Okafor",
+        email: "adaeze.unit@test.com",
+      });
+      await createUnit(property._id, landlord._id, {
+        unitNumber: "Flat D",
+        status: "Occupied",
+        tenant: tenant._id,
+      });
+
+      const res = await api.get(`/api/properties/${property._id}/units`, token);
+      expect(res.status).toBe(200);
+      const flat = res.body.data.find((u) => u.unitNumber === "Flat D");
+      expect(flat.tenant).toMatchObject({
+        _id: tenant._id.toString(),
+        name: "Adaeze Okafor",
+        email: "adaeze.unit@test.com",
+        phone: "08099887766",
+      });
+      const vacant = res.body.data.find((u) => u.unitNumber === "Flat A");
+      expect(vacant.tenant).toBeNull();
+
+      const one = await api.get(`/api/units/${flat._id}`, token);
+      expect(one.status).toBe(200);
+      expect(one.body.data.tenant.name).toBe("Adaeze Okafor");
+    });
+
     test("does not return archived units", async () => {
       await createUnit(property._id, landlord._id, {
         unitNumber: "Flat C",

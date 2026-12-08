@@ -61,6 +61,65 @@ describe("Tenant Endpoints", () => {
       expect(res.body.data.invitation.status).toBe("Pending");
     });
 
+    test("400 — refused without a saved bank account, and nothing is created", async () => {
+      await User.updateOne({ _id: landlord._id }, { $set: { bankAccount: null } });
+      const payload = validOnboardPayload();
+      const res = await api.post("/api/tenants/onboard", payload, token);
+
+      expect(res.status).toBe(400);
+      expect(res.body.message).toBe(
+        "Add your bank account in your profile first. The tenancy agreement names the account your tenant pays rent into.",
+      );
+      expect(await Tenant.countDocuments({ email: payload.email })).toBe(0);
+      expect(await User.countDocuments({ email: payload.email })).toBe(0);
+      expect(await Lease.countDocuments({ unit: unit._id })).toBe(0);
+    });
+
+    test("400 — refused with an incomplete bank account", async () => {
+      await User.updateOne(
+        { _id: landlord._id },
+        { $set: { bankAccount: { bankName: "Zenith Bank", accountNumber: "", accountName: "Test" } } },
+      );
+      const res = await api.post("/api/tenants/onboard", validOnboardPayload(), token);
+      expect(res.status).toBe(400);
+      expect(res.body.message).toMatch(/add your bank account/i);
+    });
+
+    test("minor repairs limit defaults to ₦50,000 and can be set", async () => {
+      const first = await api.post("/api/tenants/onboard", validOnboardPayload(), token);
+      expect(first.status).toBe(201);
+      expect((await Lease.findOne({ unit: unit._id })).minorRepairsLimit).toBe(50000);
+
+      const otherUnit = await createUnit(property._id, landlord._id);
+      const second = await api.post(
+        "/api/tenants/onboard",
+        { ...validOnboardPayload(), unitId: otherUnit._id.toString(), minorRepairsLimit: 75000 },
+        token,
+      );
+      expect(second.status).toBe(201);
+      expect((await Lease.findOne({ unit: otherUnit._id })).minorRepairsLimit).toBe(75000);
+    });
+
+    test("400 — Quarterly is not a payment frequency", async () => {
+      const res = await api.post(
+        "/api/tenants/onboard",
+        { ...validOnboardPayload(), paymentFrequency: "Quarterly" },
+        token,
+      );
+      expect(res.status).toBe(400);
+      expect(res.body.message).toMatch(/Monthly, Biannually or Annually/);
+    });
+
+    test("400 — negative minor repairs limit", async () => {
+      const res = await api.post(
+        "/api/tenants/onboard",
+        { ...validOnboardPayload(), minorRepairsLimit: -1 },
+        token,
+      );
+      expect(res.status).toBe(400);
+      expect(res.body.message).toMatch(/minor repairs limit/i);
+    });
+
     test("lease status is PENDING — not Active", async () => {
       const payload = validOnboardPayload();
       const res = await api.post("/api/tenants/onboard", payload, token);

@@ -78,7 +78,35 @@ describe("Integration: Complete RentSafe Lifecycle", () => {
     unit = unitRes.body.data;
     expect(unit.status).toBe("Vacant");
 
-    // Step 5 — onboard tenant
+    // Step 5 — onboarding is refused until the landlord saves a bank account,
+    // which the tenancy agreement names as the account rent is paid into
+    const blockedRes = await api.post(
+      "/api/tenants/onboard",
+      {
+        firstName: "Integration",
+        lastName: "Tenant",
+        email: "inttenant@test.com",
+        phone: "08099887766",
+        propertyId: property._id,
+        unitId: unit._id,
+        startDate: "2026-07-01",
+        endDate: "2027-06-30",
+        rentAmount: 500000,
+        paymentFrequency: "Annually",
+      },
+      landlordToken,
+    );
+    expect(blockedRes.status).toBe(400);
+    expect(blockedRes.body.message).toMatch(/add your bank account/i);
+
+    const bankRes = await api.patch(
+      "/api/profile/bank-account",
+      { bankName: "Zenith Bank", accountNumber: "2012345678", accountName: "Integration Landlord" },
+      landlordToken,
+    );
+    expect(bankRes.status).toBe(200);
+
+    // Step 6 — onboard tenant
     const onboardRes = await api.post(
       "/api/tenants/onboard",
       {

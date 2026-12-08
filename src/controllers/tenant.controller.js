@@ -54,6 +54,7 @@ const onboardNewTenant = async (req, res) => {
     noticePeriod,
     renewalOption,
     leaseNotes,
+    minorRepairsLimit,
   } = req.body;
 
   const { tenant, lease, invitation } = await onboardTenant({
@@ -91,6 +92,7 @@ const onboardNewTenant = async (req, res) => {
       noticePeriod,
       renewalOption,
       leaseNotes,
+      minorRepairsLimit,
     },
   });
 
