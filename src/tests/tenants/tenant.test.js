@@ -267,6 +267,33 @@ describe("Tenant Endpoints", () => {
 
   // ── POST /api/tenants/activate ────────────────────────────────────────────────
 
+  describe("POST /api/tenants/:id/resend-invite", () => {
+    const TenantInvitation = require("../../../src/models/TenantInvitation");
+
+    test("200 — resends while the lease is still pending signatures", async () => {
+      const payload = validOnboardPayload();
+      const onboard = await api.post("/api/tenants/onboard", payload, token);
+      expect(onboard.status).toBe(201);
+      const tenantId = onboard.body.data.tenant._id;
+
+      const res = await api.post(`/api/tenants/${tenantId}/resend-invite`, {}, token);
+
+      expect(res.status).toBe(200);
+      expect(res.body.message).toBe(`Invitation resent to ${payload.email}`);
+      expect(new Date(res.body.data.expiresAt).getTime()).toBeGreaterThan(Date.now());
+      const invitations = await TenantInvitation.find({ tenant: tenantId }).sort({ createdAt: 1 });
+      expect(invitations.map((i) => i.status)).toEqual(["Cancelled", "Pending"]);
+      expect(invitations[1].unitNumber).toBe(unit.unitNumber);
+    });
+
+    test("400 — no pending or active lease to invite them to", async () => {
+      const tenant = await createTenant(landlord._id, { status: "Pending Activation" });
+      const res = await api.post(`/api/tenants/${tenant._id}/resend-invite`, {}, token);
+      expect(res.status).toBe(400);
+      expect(res.body.message).toBe("No pending or active lease found for this tenant");
+    });
+  });
+
   describe("POST /api/tenants/activate", () => {
     let tenantDoc, tenantUserAccount, activationToken;
 
