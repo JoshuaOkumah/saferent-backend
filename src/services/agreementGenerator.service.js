@@ -4,7 +4,7 @@ const crypto = require("crypto");
 const os = require("os");
 const { execSync } = require("child_process");
 const cloudinary = require("../config/cloudinary");
-const { toNairaWords } = require("../utils/numberToWords");
+const { numberToWords, toNairaWords } = require("../utils/numberToWords");
 const { instalmentAmount } = require("../utils/rent");
 const { sha256, formatDateLong, formatDateShort } = require("../utils/crypto");
 
@@ -42,6 +42,9 @@ const getAgreementType = (paymentFrequency) => {
 const DEFAULT_MINOR_REPAIRS_LIMIT = 50000;
 
 const naira = (amount) => `₦${amount.toLocaleString("en-NG")}`;
+
+/** "seven (7) days", "one (1) day", the way the templates write periods. */
+const dayCount = (n) => `${numberToWords(n).toLowerCase()} (${n}) day${n === 1 ? "" : "s"}`;
 
 /** 1st, 2nd, 3rd, 4th … 21st, 22nd */
 const ordinal = (n) => {
@@ -174,6 +177,7 @@ const buildPlaceholders = ({
     "{{firstRentDueDate}}": formatDateShort(firstDueDate(startDate, lease.rentDueDay)),
     "{{minorRepairsLimit}}": naira(lease.minorRepairsLimit ?? DEFAULT_MINOR_REPAIRS_LIMIT),
     "{{gracePeriodDays}}": lease.gracePeriod.toString(),
+    "{{gracePeriodInWords}}": dayCount(lease.gracePeriod),
     "{{noticePeriodDays}}": lease.noticePeriod.toString(),
 
     // Bi-annual specific
@@ -303,6 +307,16 @@ const applyTerms = (xml, placeholders) => {
       const date = instalmentDates[instalments++];
       return date ? `due on or before: ${date}` : match;
     })
+    // 3.5 grace period: monthly says five days, bi-annual seven, in words and
+    // again in figures; both come from the lease.
+    .replace(
+      /grace period of (?:five \(5\)|seven \(7\)) days/g,
+      () => `grace period of ${placeholders["{{gracePeriodInWords}}"]}`,
+    )
+    .replace(
+      /Failure to pay within 7 days of the due date/g,
+      () => `Failure to pay within ${placeholders["{{gracePeriodDays}}"]} day${placeholders["{{gracePeriodDays}}"] === "1" ? "" : "s"} of the due date`,
+    )
     // 6.2
     .replace(
       /not exceeding ₦_{3,} in value/g,

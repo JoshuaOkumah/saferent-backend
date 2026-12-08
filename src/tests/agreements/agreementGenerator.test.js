@@ -187,6 +187,9 @@ const TERMS_XML = [
   runs("6.2 The Tenant is responsible for minor internal repairs and maintenance not exceeding ₦________ in value."),
   runs("Stage 2 — Mediation:", " either party may refer the matter to the Lagos State Real Estate Transaction Department (or equivalent state body) for mediation."),
   runs("10.3 the applicable tenancy laws of ________ State."),
+  // 3.5 as the monthly and bi-annual templates split it: the period is bold.
+  runs("3.5 Payment must be received on or before the due date. A ", "grace period of five (5) days", " applies."),
+  runs("3.5 A ", "grace period of seven (7) days", " applies to each instalment due date. Failure to pay within 7 days of the due date shall constitute a late payment. Failure to pay within 21 days shall constitute a breach of Agreement."),
 ].join("");
 
 const fillTerms = ({ leaseOverrides = {}, propertyOverrides = {}, bankAccount } = {}) =>
@@ -273,6 +276,17 @@ describe("agreement premises, state and terms", () => {
   test("minor repairs: ₦50,000 by default, or the lease's own limit", () => {
     expect(fillTerms()[8]).toContain("not exceeding ₦50,000 in value");
     expect(fillTerms({ leaseOverrides: { minorRepairsLimit: 75000 } })[8]).toContain("not exceeding ₦75,000 in value");
+  });
+
+  test("grace period: the lease's own days, in words and figures, in both templates", () => {
+    const [monthly, biannual] = fillTerms({ leaseOverrides: { gracePeriod: 10 } }).slice(11);
+    expect(monthly).toBe("3.5 Payment must be received on or before the due date. A grace period of ten (10) days applies.");
+    expect(biannual).toBe(
+      "3.5 A grace period of ten (10) days applies to each instalment due date. Failure to pay within 10 days of the due date shall constitute a late payment. Failure to pay within 21 days shall constitute a breach of Agreement.",
+    );
+    const [oneDay, oneDayBiannual] = fillTerms({ leaseOverrides: { gracePeriod: 1 } }).slice(11);
+    expect(oneDay).toContain("A grace period of one (1) day applies.");
+    expect(oneDayBiannual).toContain("Failure to pay within 1 day of the due date");
   });
 
   test("leaves no blanks once the lease, property and account are complete", () => {
