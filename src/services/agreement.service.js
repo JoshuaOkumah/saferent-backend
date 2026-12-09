@@ -72,101 +72,6 @@ const assertLandlordBankAccount = async (landlordOrId, session = null) => {
 };
 
 /**
- * Create a new agreement for a lease.
- * Called immediately after lease creation.
- */
-const createAgreement = async (leaseId, session = null) => {
-  const opts = session ? { session } : {};
-
-  const lease = await Lease.findById(leaseId).session(session);
-  if (!lease) throw new ApiError(404, "Lease not found");
-
-  const [landlord, tenant, property, unit] = await Promise.all([
-    User.findById(lease.landlord).session(session),
-    Tenant.findById(lease.tenant).session(session),
-    Property.findById(lease.property).session(session),
-    Unit.findById(lease.unit).session(session),
-  ]);
-
-  await assertLandlordBankAccount(landlord, session);
-
-  const agreementReference = await generateAgreementReference(RentalAgreement);
-  const agreementType = getAgreementType(lease.paymentFrequency);
-
-  // Generate the agreement PDF
-  const generated = await generateAgreementPDF({
-    lease,
-    landlord,
-    tenant,
-    property,
-    unit,
-    agreementReference,
-  });
-
-  const versionEntry = {
-    version: 1,
-    documentHash: generated.documentHash,
-    pdfChecksum: generated.pdfChecksum,
-    cloudinary: generated.cloudinary,
-    generatedAt: generated.generatedAt,
-    isActive: true,
-    generationTrigger: "lease_created",
-  };
-
-  const [agreement] = await RentalAgreement.create(
-    [
-      {
-        lease: leaseId,
-        agreementReference,
-        agreementType,
-        currentVersion: 1,
-        versions: [versionEntry],
-        document: {
-          publicId: generated.cloudinary.publicId,
-          secureUrl: generated.cloudinary.secureUrl,
-          documentHash: generated.documentHash,
-          pdfChecksum: generated.pdfChecksum,
-          generatedAt: generated.generatedAt,
-        },
-        status: "Pending",
-      },
-    ],
-    opts,
-  );
-
-  await createAuditEvent(
-    {
-      agreement: agreement._id,
-      agreementReference,
-      event: "AGREEMENT_CREATED",
-      actorRole: "system",
-      agreementVersion: 1,
-      documentHash: generated.documentHash,
-      metadata: { leaseId, agreementType },
-    },
-    session,
-  );
-
-  await createAuditEvent(
-    {
-      agreement: agreement._id,
-      agreementReference,
-      event: "DOCUMENT_GENERATED",
-      actorRole: "system",
-      agreementVersion: 1,
-      documentHash: generated.documentHash,
-      metadata: {
-        cloudinaryPublicId: generated.cloudinary.publicId,
-        bytes: generated.cloudinary.bytes,
-      },
-    },
-    session,
-  );
-
-  return agreement;
-};
-
-/**
  * Upload an agreement's rendered PDF after the records that reference it
  * have been committed (tenant onboarding). On success the document becomes
  * signable (documentStatus "ready"). On failure nothing is rolled back: the
@@ -738,7 +643,6 @@ const voidAgreement = async (leaseId, actorId = null, session = null) => {
 
 module.exports = {
   assertLandlordBankAccount,
-  createAgreement,
   createLeaseWithAgreement,
   uploadPendingAgreement,
   regenerateAgreement,

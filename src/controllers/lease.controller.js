@@ -6,7 +6,6 @@ const RentalAgreement = require("../models/RentalAgreement");
 const ApiError = require("../utils/ApiError");
 const User = require("../models/User");
 const {
-  createAgreement,
   createLeaseWithAgreement,
   assertLandlordBankAccount,
 } = require("../services/agreement.service");
@@ -18,7 +17,6 @@ const {
 const { voidAgreement } = require("../services/agreement.service");
 const { logActivity } = require("../services/activityLog.service");
 const {
-  generateLeaseNumber,
   getActiveLeaseForUnit,
   hasOverlappingLease,
   findLeaseForUser,
@@ -171,6 +169,11 @@ const {
 //     data: populated,
 //   });
 // };
+// A Pending lease and its agreement, written atomically the way onboarding
+// does (createLeaseWithAgreement): render the PDF first, then one transaction
+// that claims the unit, re-checks it and the tenant, and writes the lease,
+// agreement and audit event; the PDF uploads after commit. A failed upload
+// leaves the agreement needs_regeneration rather than undoing the lease.
 const createLease = async (req, res) => {
   const {
     tenantId,
@@ -191,7 +194,7 @@ const createLease = async (req, res) => {
   } = req.body;
 
   // The agreement needs the landlord's bank account; check before creating anything.
-  await assertLandlordBankAccount(req.user.id);
+  const landlord = await assertLandlordBankAccount(await User.findById(req.user.id));
 
   const tenant = await Tenant.findOne({ _id: tenantId, owner: req.user.id });
   if (!tenant) throw new ApiError(404, "Tenant not found");
@@ -217,12 +220,12 @@ const createLease = async (req, res) => {
   if (unit.isArchived)
     throw new ApiError(400, "Cannot create a lease on an archived unit");
 
-  if (unit.status === "Occupied") {
-    throw new ApiError(
-      400,
-      "This unit is already occupied. Terminate the existing lease first.",
-    );
-  }
+  const OCCUPIED = "This unit is already occupied. Terminate the existing lease first.";
+  const IN_PROGRESS =
+    "A lease is already in progress for this unit. Complete or cancel it first.";
+  const TENANT_BUSY = "This tenant already has an active or pending lease.";
+
+  if (unit.status === "Occupied") throw new ApiError(400, OCCUPIED);
   if (unit.status === "Under Maintenance") {
     throw new ApiError(
       400,
@@ -230,24 +233,10 @@ const createLease = async (req, res) => {
     );
   }
 
-  const existingActiveLease = await getActiveLeaseForUnit(unitId);
-  if (existingActiveLease) {
-    throw new ApiError(
-      400,
-      "A lease is already in progress for this unit. Complete or cancel it first.",
-    );
-  }
+  if (await getActiveLeaseForUnit(unitId)) throw new ApiError(400, IN_PROGRESS);
 
-  const tenantActiveLease = await Lease.findOne({
-    tenant: tenantId,
-    status: { $in: ["Active", "Pending"] },
-  });
-  if (tenantActiveLease) {
-    throw new ApiError(
-      400,
-      "This tenant already has an active or pending lease.",
-    );
-  }
+  const tenantLease = { tenant: tenantId, status: { $in: ["Active", "Pending"] } };
+  if (await Lease.findOne(tenantLease)) throw new ApiError(400, TENANT_BUSY);
 
   const overlap = await hasOverlappingLease(
     unitId,
@@ -261,10 +250,8 @@ const createLease = async (req, res) => {
     );
   }
 
-  const leaseNumber = await generateLeaseNumber();
-
-  const lease = await Lease.create({
-    leaseNumber,
+  // Pending until both parties sign; the unit is not touched until then.
+  const leaseRecord = {
     tenant: tenantId,
     property: propertyId,
     unit: unitId,
@@ -281,36 +268,73 @@ const createLease = async (req, res) => {
     renewalOption: renewalOption ?? true,
     minorRepairsLimit,
     notes: notes || null,
-    status: "Pending", // ← PENDING until both parties sign
-    // Unit is NOT touched here
+  };
+
+  const { leaseId, agreement } = await createLeaseWithAgreement({
+    leaseRecord,
+    landlord,
+    tenant,
+    property,
+    unit,
+    trigger: "lease_created",
+    // Two leases onto one unit (or one tenant) at once: claiming the unit and
+    // the tenant makes the later transaction conflict and retry, and its
+    // re-checks then see the other's lease.
+    guard: async (session) => {
+      const claimed = await Unit.updateOne(
+        {
+          _id: unitId,
+          isArchived: { $ne: true },
+          status: { $nin: ["Occupied", "Under Maintenance"] },
+        },
+        { $currentDate: { updatedAt: true } },
+        { session },
+      );
+      if (claimed.matchedCount === 0) {
+        throw new ApiError(400, "This unit is no longer available");
+      }
+      await Tenant.updateOne(
+        { _id: tenantId },
+        { $currentDate: { updatedAt: true } },
+        { session },
+      );
+      const onUnit = await Lease.findOne({
+        unit: unitId,
+        status: { $in: ["Active", "Pending"] },
+      }).session(session);
+      if (onUnit) throw new ApiError(400, IN_PROGRESS);
+      if (await Lease.findOne(tenantLease).session(session)) {
+        throw new ApiError(400, TENANT_BUSY);
+      }
+    },
   });
 
-  // Create the agreement shell
-  // Create agreement and auto-generate PDF
-
-  await createAgreement(lease._id);
+  const populated = await Lease.findById(leaseId)
+    .populate("tenant", "firstName lastName email phone")
+    .populate("property", "name address")
+    .populate("unit", "unitNumber unitType");
 
   await logActivity({
     actor: req.user.id,
     action: "LEASE_CREATED",
     entity: "Lease",
-    entityId: lease._id,
+    entityId: leaseId,
     meta: {
-      leaseNumber,
+      leaseNumber: populated.leaseNumber,
+      documentStatus: agreement?.documentStatus,
       note: "Lease PENDING — awaiting agreement signatures before activation",
     },
   });
-
-  const populated = await Lease.findById(lease._id)
-    .populate("tenant", "firstName lastName email phone")
-    .populate("property", "name address")
-    .populate("unit", "unitNumber unitType");
 
   res.status(201).json({
     success: true,
     message:
       "Lease created. Agreement must be signed by both parties before the unit is occupied.",
     data: populated,
+    agreement: {
+      agreementReference: agreement?.agreementReference,
+      documentStatus: agreement?.documentStatus,
+    },
   });
 };
 
