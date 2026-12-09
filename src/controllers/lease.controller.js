@@ -4,10 +4,17 @@ const Unit = require("../models/Unit");
 const Property = require("../models/Property");
 const RentalAgreement = require("../models/RentalAgreement");
 const ApiError = require("../utils/ApiError");
+const User = require("../models/User");
 const {
   createAgreement,
+  createLeaseWithAgreement,
   assertLandlordBankAccount,
 } = require("../services/agreement.service");
+const {
+  sendEmail,
+  agreementToSignEmailHTML,
+  agreementSignUrl,
+} = require("../utils/sendEmail");
 const { voidAgreement } = require("../services/agreement.service");
 const { logActivity } = require("../services/activityLog.service");
 const {
@@ -464,8 +471,21 @@ const terminateLease = async (req, res) => {
     }
   }
 
-  const { voidAgreement } = require("../services/agreement.service");
   await voidAgreement(lease._id);
+
+  // A renewal still awaiting signatures would otherwise take the unit back
+  // when it's signed. Cancel it with the lease it renews.
+  if (wasActive) {
+    const renewals = await Lease.find({
+      renewedFrom: lease._id,
+      status: { $in: ["Draft", "Pending"] },
+    });
+    for (const renewal of renewals) {
+      renewal.status = "Cancelled";
+      await renewal.save();
+      await voidAgreement(renewal._id);
+    }
+  }
 
   await logActivity({
     actor: req.user.id,
@@ -487,6 +507,12 @@ const terminateLease = async (req, res) => {
 };
 
 // ─── POST /api/leases/:id/renew ───────────────────────────────────────────────
+// A renewal is a new lease with its own agreement, signed by both parties like
+// a first lease. It starts Pending; the lease it renews stays Active and
+// becomes Renewed only when the renewal's agreement is fully signed
+// (processSignature). Same atomic flow as onboarding: render, one transaction,
+// upload after commit. The tenant, who already has an account, is emailed a
+// link to sign.
 const renewLease = async (req, res) => {
   const { startDate, endDate, rentAmount, notes } = req.body;
 
@@ -504,6 +530,19 @@ const renewLease = async (req, res) => {
     );
   }
 
+  const RENEWAL_IN_PROGRESS =
+    "This lease already has a renewal awaiting signatures. Cancel it before starting another.";
+  const pendingRenewal = await Lease.findOne({
+    renewedFrom: oldLease._id,
+    status: { $in: ["Draft", "Pending"] },
+  });
+  if (pendingRenewal) throw new ApiError(400, RENEWAL_IN_PROGRESS);
+
+  // The agreement names the landlord's bank account.
+  const landlord = await assertLandlordBankAccount(
+    await User.findById(req.user.id),
+  );
+
   // Check new dates don't overlap with any other lease on the unit (excluding this one)
   const overlap = await hasOverlappingLease(
     oldLease.unit,
@@ -518,11 +557,14 @@ const renewLease = async (req, res) => {
     );
   }
 
-  const leaseNumber = await generateLeaseNumber();
+  const [tenant, property, unit] = await Promise.all([
+    Tenant.findById(oldLease.tenant),
+    Property.findById(oldLease.property),
+    Unit.findById(oldLease.unit),
+  ]);
 
-  // Create the new lease — inherits most terms from old lease
-  const newLease = await Lease.create({
-    leaseNumber,
+  // The new lease inherits the terms, with the new dates and rent.
+  const leaseRecord = {
     tenant: oldLease.tenant,
     property: oldLease.property,
     unit: oldLease.unit,
@@ -541,34 +583,86 @@ const renewLease = async (req, res) => {
     minorRepairsLimit: oldLease.minorRepairsLimit,
     renewedFrom: oldLease._id,
     notes: notes || null,
-    status: "Active",
-  });
+  };
 
-  // Mark old lease as Renewed and point to new lease
-  oldLease.status = "Renewed";
-  oldLease.renewedTo = newLease._id;
-  await oldLease.save();
-
-  await logActivity({
-    actor: req.user.id,
-    action: "LEASE_RENEWED",
-    entity: "Lease",
-    entityId: newLease._id,
-    meta: {
-      oldLeaseNumber: oldLease.leaseNumber,
-      newLeaseNumber: newLease.leaseNumber,
+  const { leaseId, agreement } = await createLeaseWithAgreement({
+    leaseRecord,
+    landlord,
+    tenant,
+    property,
+    unit,
+    trigger: "lease_renewed",
+    // Two renewals of one lease at once: both write the unit, so one retries
+    // and its re-check then sees the other's renewal.
+    guard: async (session) => {
+      await Unit.updateOne(
+        { _id: oldLease.unit },
+        { $currentDate: { updatedAt: true } },
+        { session },
+      );
+      const current = await Lease.findById(oldLease._id).session(session);
+      if (!current || current.status !== "Active") {
+        throw new ApiError(400, "This lease is no longer active, so it can't be renewed.");
+      }
+      const inProgress = await Lease.findOne({
+        renewedFrom: oldLease._id,
+        status: { $in: ["Draft", "Pending"] },
+      }).session(session);
+      if (inProgress) throw new ApiError(400, RENEWAL_IN_PROGRESS);
     },
   });
 
-  const populated = await Lease.findById(newLease._id)
+  // Ask the tenant to sign, once the document is there to sign. If the upload
+  // failed, the landlord regenerates it and sends a reminder.
+  let emailSent = false;
+  if (agreement?.documentStatus === "ready" && tenant?.email) {
+    try {
+      await sendEmail({
+        to: tenant.email,
+        subject: `Your lease renewal from ${landlord.name} is ready to sign`,
+        html: agreementToSignEmailHTML({
+          tenantFirstName: tenant.firstName,
+          landlordName: landlord.name,
+          propertyName: property.name,
+          unitNumber: unit.unitNumber,
+          signUrl: agreementSignUrl(leaseId),
+          kind: "renewal",
+        }),
+      });
+      emailSent = true;
+    } catch (err) {
+      console.error("[Renewal] Email failed:", err.message);
+    }
+  }
+
+  await logActivity({
+    actor: req.user.id,
+    action: "LEASE_CREATED",
+    entity: "Lease",
+    entityId: leaseId,
+    meta: {
+      renewedFrom: oldLease.leaseNumber,
+      documentStatus: agreement?.documentStatus,
+      emailSent,
+      note: "Renewal PENDING — the current lease stays active until both parties sign",
+    },
+  });
+
+  const populated = await Lease.findById(leaseId)
     .populate("tenant", "firstName lastName email")
     .populate("property", "name address")
     .populate("unit", "unitNumber unitType");
 
   res.status(201).json({
     success: true,
-    message: "Lease renewed successfully",
+    message:
+      "Renewal created. It becomes active once you and the tenant have both signed its agreement.",
     data: populated,
+    agreement: {
+      agreementReference: agreement?.agreementReference,
+      documentStatus: agreement?.documentStatus,
+    },
+    emailSent,
   });
 };
 

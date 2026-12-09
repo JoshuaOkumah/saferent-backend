@@ -8,9 +8,11 @@ const User = require("../models/User");
 const Property = require("../models/Property");
 const {
   generateAgreementPDF,
+  renderAgreementPDF,
   uploadAgreementPDF,
   getAgreementType,
 } = require("./agreementGenerator.service");
+const { generateLeaseNumber } = require("./lease.service");
 const {
   generateAgreementReference,
   generateSignatureId,
@@ -228,6 +230,106 @@ const uploadPendingAgreement = async (agreementId, buffer) => {
   }
 
   return agreement;
+};
+
+/**
+ * Create a Pending lease and its agreement atomically, the way onboarding
+ * does (POST /api/leases and renewals):
+ *   1. Allocate the lease number and agreement reference (atomic counters,
+ *      outside the transaction: a failure later leaves a gap, never a duplicate).
+ *   2. Render the PDF. A LibreOffice or template failure creates nothing.
+ *   3. One transaction: `guard(session)` claims the unit and re-checks what
+ *      must still hold, then the lease, the agreement (hashed, no URL yet,
+ *      documentStatus "pending_upload") and its audit event are written.
+ *   4. Upload the PDF after commit. A failed upload leaves the agreement
+ *      "needs_regeneration" rather than undoing the lease.
+ *
+ * `leaseRecord` holds the lease's fields without number or status.
+ * `trigger` is the version's generationTrigger ("lease_created" or "lease_renewed").
+ * Returns { leaseId, agreement } (the agreement after the upload attempt).
+ */
+const createLeaseWithAgreement = async ({
+  leaseRecord,
+  landlord,
+  tenant,
+  property,
+  unit,
+  trigger = "lease_created",
+  guard = async () => {},
+}) => {
+  const leaseNumber = await generateLeaseNumber();
+  const agreementReference = await generateAgreementReference(RentalAgreement);
+
+  // Ids fixed up front, so a retried transaction re-creates the same records
+  // and the PDF can be rendered before anything is written.
+  const leaseId = new mongoose.Types.ObjectId();
+  const agreementId = new mongoose.Types.ObjectId();
+  const record = { ...leaseRecord, _id: leaseId, leaseNumber, status: "Pending" };
+
+  const rendered = await renderAgreementPDF({
+    lease: new Lease(record),
+    landlord,
+    tenant,
+    property,
+    unit,
+    agreementReference,
+  });
+
+  const session = await mongoose.startSession();
+  try {
+    await session.withTransaction(async () => {
+      await guard(session);
+
+      await Lease.create([record], { session });
+      await RentalAgreement.create(
+        [
+          {
+            _id: agreementId,
+            lease: leaseId,
+            agreementReference,
+            agreementType: rendered.agreementType,
+            currentVersion: 1,
+            versions: [
+              {
+                version: 1,
+                documentHash: rendered.documentHash,
+                pdfChecksum: rendered.pdfChecksum,
+                generatedAt: rendered.generatedAt,
+                isActive: true,
+                generationTrigger: trigger,
+              },
+            ],
+            document: {
+              documentHash: rendered.documentHash,
+              pdfChecksum: rendered.pdfChecksum,
+              generatedAt: rendered.generatedAt,
+            },
+            documentStatus: "pending_upload",
+            status: "Pending",
+          },
+        ],
+        { session },
+      );
+
+      await createAuditEvent(
+        {
+          agreement: agreementId,
+          agreementReference,
+          event: "AGREEMENT_CREATED",
+          actorRole: "system",
+          agreementVersion: 1,
+          documentHash: rendered.documentHash,
+          metadata: { leaseId, agreementType: rendered.agreementType, trigger },
+        },
+        session,
+      );
+    });
+  } finally {
+    await session.endSession();
+  }
+
+  const agreement = await uploadPendingAgreement(agreementId, rendered.buffer);
+  return { leaseId, agreement };
 };
 
 /**
@@ -508,6 +610,19 @@ const processSignature = async ({
         lease.status = "Active";
         await lease.save({ session });
 
+        // A renewal: the lease it renews stays Active until now, and is
+        // marked Renewed only once both parties have signed the new one.
+        let renewed = null;
+        if (lease.renewedFrom) {
+          renewed = await Lease.findById(lease.renewedFrom).session(session);
+          if (renewed && ["Active", "Expired"].includes(renewed.status)) {
+            renewed.status = "Renewed";
+            renewed.renewedTo = lease._id;
+            await renewed.save({ session });
+          }
+        }
+
+        // Same occupant for a renewal; a new tenant otherwise.
         const unit = await Unit.findById(lease.unit).session(session);
         unit.status = "Occupied";
         unit.tenant = lease.tenant;
@@ -542,19 +657,26 @@ const processSignature = async ({
             event: "LEASE_ACTIVATED",
             actorRole: "system",
             agreementVersion: activeVersion.version,
-            metadata: { leaseId: lease._id.toString() },
+            metadata: {
+              leaseId: lease._id.toString(),
+              ...(renewed && { renewedFrom: renewed._id.toString() }),
+            },
           },
           session,
         );
 
         await logActivity({
           actor: signerUserId,
-          action: "LEASE_CREATED",
+          action: renewed ? "LEASE_RENEWED" : "LEASE_CREATED",
           entity: "Lease",
           entityId: lease._id,
           meta: {
             trigger: "Both parties signed agreement",
             agreementReference: agreement.agreementReference,
+            ...(renewed && {
+              oldLeaseNumber: renewed.leaseNumber,
+              newLeaseNumber: lease.leaseNumber,
+            }),
           },
         });
       }
@@ -617,6 +739,7 @@ const voidAgreement = async (leaseId, actorId = null, session = null) => {
 module.exports = {
   assertLandlordBankAccount,
   createAgreement,
+  createLeaseWithAgreement,
   uploadPendingAgreement,
   regenerateAgreement,
   verifyAgreementIntegrity,

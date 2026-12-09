@@ -71,7 +71,7 @@ const agreementVersionSchema = new mongoose.Schema(
     isActive: { type: Boolean, default: true },
     generationTrigger: {
       type: String,
-      enum: ["lease_created", "lease_updated", "manual_regeneration"],
+      enum: ["lease_created", "lease_renewed", "lease_updated", "manual_regeneration"],
       default: "lease_created",
     },
   },
