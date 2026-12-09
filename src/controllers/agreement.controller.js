@@ -10,27 +10,14 @@ const {
   verifyAgreementIntegrity,
 } = require("../services/agreement.service");
 const { createAuditEvent } = require("../services/auditTrail.service");
+const { findLeaseForUser } = require("../services/lease.service");
 
 // ─── GET /api/agreements/:leaseId ─────────────────────────────────────────────
 const getAgreement = async (req, res) => {
   const leaseId = req.params.leaseId;
 
-  // Landlord can access their own lease's agreement
-  // Tenant can access their own lease's agreement
-  let lease;
-  if (req.user.role === "landlord" || req.user.role === "admin") {
-    lease = await Lease.findOne({ _id: leaseId, landlord: req.user.id });
-  } else {
-    // Tenant — find their tenant profile then check if this lease belongs to them
-    const userAccount = await User.findById(req.user.id);
-    if (!userAccount?.tenantProfile)
-      throw new ApiError(403, "Tenant profile not found");
-    lease = await Lease.findOne({
-      _id: leaseId,
-      tenant: userAccount.tenantProfile,
-    });
-  }
-
+  // The lease's landlord or tenant, or an admin (read-only).
+  const lease = await findLeaseForUser(leaseId, req.user);
   if (!lease) throw new ApiError(404, "Lease not found");
 
   const agreement = await RentalAgreement.findOne({ lease: leaseId }).populate({
@@ -63,6 +50,11 @@ const getAgreement = async (req, res) => {
 
 // ─── GET /api/agreements/:leaseId/status ─────────────────────────────────────
 const getSigningStatus = async (req, res) => {
+  // The lease's landlord or tenant, or an admin (read-only). Before this check
+  // anyone signed in could read any agreement's status.
+  const lease = await findLeaseForUser(req.params.leaseId, req.user);
+  if (!lease) throw new ApiError(404, "Lease not found");
+
   const agreement = await RentalAgreement.findOne({
     lease: req.params.leaseId,
   }).select(
@@ -245,9 +237,9 @@ const landlordSign = async (req, res) => {
 
 // ─── GET /api/agreements/:leaseId/audit ───────────────────────────────────────
 const getAuditTrail = async (req, res) => {
-  const lease = await Lease.findOne({
-    _id: req.params.leaseId,
-    landlord: req.user.id,
+  // The lease's landlord, or an admin (read-only).
+  const lease = await findLeaseForUser(req.params.leaseId, req.user, {
+    allowTenant: false,
   });
   if (!lease) throw new ApiError(404, "Lease not found");
 
@@ -270,9 +262,9 @@ const getAuditTrail = async (req, res) => {
 // ─── GET /api/agreements/:leaseId/evidence ────────────────────────────────────
 // Returns the complete evidence package for a locked agreement
 const getEvidencePackage = async (req, res) => {
-  const lease = await Lease.findOne({
-    _id: req.params.leaseId,
-    landlord: req.user.id,
+  // The lease's landlord, or an admin (read-only).
+  const lease = await findLeaseForUser(req.params.leaseId, req.user, {
+    allowTenant: false,
   });
   if (!lease) throw new ApiError(404, "Lease not found");
 

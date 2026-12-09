@@ -82,6 +82,101 @@ describe("Agreement Endpoints", () => {
     });
   });
 
+  // ── Ownership: only the lease's landlord and tenant (or an admin) ─────────
+
+  describe("Ownership checks", () => {
+    let otherLandlordToken, otherTenantToken, adminToken;
+
+    beforeEach(async () => {
+      ({ token: otherLandlordToken } = await getLandlordWithToken({
+        email: "own-other@test.com",
+        phone: "08011112222",
+      }));
+      const otherTenant = await createTenant(stack.landlord._id, {
+        email: "own-tenant2@test.com",
+      });
+      const otherTenantUser = await createTenantUserAccount(otherTenant._id, stack.landlord._id, {
+        email: "own-tenant2@test.com",
+        phone: "08033334444",
+      });
+      otherTenantToken = getTokenForUser(otherTenantUser);
+      ({ token: adminToken } = await getLandlordWithToken({
+        email: "own-admin@test.com",
+        phone: "08055556666",
+        role: "admin",
+      }));
+    });
+
+    const reads = ["", "/status"];
+    const landlordReads = ["/audit"];
+
+    test.each(reads)(
+      "GET /api/agreements/:leaseId%s — other landlord and other tenant get 404",
+      async (suffix) => {
+        const url = `/api/agreements/${stack.lease._id}${suffix}`;
+        expect((await api.get(url, otherLandlordToken)).status).toBe(404);
+        expect((await api.get(url, otherTenantToken)).status).toBe(404);
+      },
+    );
+
+    test.each(reads)(
+      "GET /api/agreements/:leaseId%s — own landlord, own tenant and admin get 200",
+      async (suffix) => {
+        const url = `/api/agreements/${stack.lease._id}${suffix}`;
+        expect((await api.get(url, stack.landlordToken)).status).toBe(200);
+        expect((await api.get(url, stack.tenantToken)).status).toBe(200);
+        expect((await api.get(url, adminToken)).status).toBe(200);
+      },
+    );
+
+    test.each(landlordReads)(
+      "GET /api/agreements/:leaseId%s — other landlord 404, admin 200",
+      async (suffix) => {
+        const url = `/api/agreements/${stack.lease._id}${suffix}`;
+        expect((await api.get(url, otherLandlordToken)).status).toBe(404);
+        expect((await api.get(url, adminToken)).status).toBe(200);
+      },
+    );
+
+    test("GET /evidence — other landlord gets 404 (not the 400 that reveals state)", async () => {
+      const res = await api.get(
+        `/api/agreements/${stack.lease._id}/evidence`,
+        otherLandlordToken,
+      );
+      expect(res.status).toBe(404);
+    });
+
+    test("GET /status — 404 for a malformed lease id", async () => {
+      const res = await api.get(
+        "/api/agreements/not-an-id/status",
+        stack.landlordToken,
+      );
+      expect(res.status).toBe(404);
+    });
+
+    test("admin is read-only: cannot sign as landlord", async () => {
+      const res = await api.patch(
+        `/api/agreements/${stack.lease._id}/landlord-sign`,
+        { nonce: "admin-sign" },
+        adminToken,
+      );
+      expect([403, 404]).toContain(res.status);
+      const agreement = await RentalAgreement.findOne({
+        lease: stack.lease._id,
+      });
+      expect(agreement.landlordSignature?.signedAt).toBeFalsy();
+    });
+
+    test("other tenant cannot sign", async () => {
+      const res = await api.patch(
+        `/api/agreements/${stack.lease._id}/tenant-sign`,
+        { nonce: "other-t" },
+        otherTenantToken,
+      );
+      expect([403, 404]).toContain(res.status);
+    });
+  });
+
   // ── PATCH /api/agreements/:leaseId/landlord-sign ──────────────────────────
 
   describe("PATCH /api/agreements/:leaseId/landlord-sign", () => {

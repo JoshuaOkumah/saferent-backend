@@ -389,6 +389,51 @@ describe("Lease Endpoints", () => {
       const res = await api.get(`/api/leases/${lease._id}`, token);
       expect(res.status).toBe(404);
     });
+
+    test("200 — admin can read any lease and its payments (read-only)", async () => {
+      const lease = await createLease(
+        tenant._id,
+        property._id,
+        unit._id,
+        landlord._id,
+      );
+      const { token: adminToken } = await getLandlordWithToken({
+        email: "leaseadmin@test.com",
+        phone: "08055556666",
+        role: "admin",
+      });
+      expect((await api.get(`/api/leases/${lease._id}`, adminToken)).status).toBe(200);
+      expect(
+        (await api.get(`/api/leases/${lease._id}/payments`, adminToken)).status,
+      ).toBe(200);
+      const cancel = await api.patch(
+        `/api/leases/${lease._id}/cancel`,
+        {},
+        adminToken,
+      );
+      expect(cancel.status).toBe(404);
+    });
+
+    test("404 — other landlord cannot read a lease's payments", async () => {
+      const lease = await createLease(
+        tenant._id,
+        property._id,
+        unit._id,
+        landlord._id,
+      );
+      const other = await createOtherLandlord({ email: "crosspay@test.com" });
+      const { getTokenForUser } = require("../helpers/auth");
+      const res = await api.get(
+        `/api/leases/${lease._id}/payments`,
+        getTokenForUser(other),
+      );
+      expect(res.status).toBe(404);
+    });
+
+    test("404 — malformed lease id", async () => {
+      const res = await api.get(`/api/leases/not-an-id`, token);
+      expect(res.status).toBe(404);
+    });
   });
 
   // ── PATCH /api/leases/:id/terminate ──────────────────────────────────────────

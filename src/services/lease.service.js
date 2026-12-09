@@ -72,7 +72,9 @@
 //   hasOverlappingLease,
 // };
 
+const mongoose = require("mongoose");
 const Lease = require("../models/Lease");
+const User = require("../models/User");
 
 const generateLeaseNumber = async () => {
   const year = new Date().getFullYear();
@@ -131,8 +133,36 @@ const hasOverlappingLease = async (
   return !!clash;
 };
 
+/**
+ * The lease, if the signed-in user may see it: its landlord, its tenant, or
+ * (when allowed) an admin. Anyone else gets null, which callers turn into a
+ * 404, so a lease that exists but isn't yours looks the same as one that
+ * doesn't. `user` is req.user ({ id, role }).
+ */
+const findLeaseForUser = async (
+  leaseId,
+  user,
+  { allowAdmin = true, allowTenant = true } = {},
+) => {
+  if (!mongoose.isValidObjectId(leaseId)) return null;
+
+  if (user.role === "admin") {
+    return allowAdmin ? Lease.findById(leaseId) : null;
+  }
+  if (user.role === "landlord") {
+    return Lease.findOne({ _id: leaseId, landlord: user.id });
+  }
+  if (user.role === "tenant" && allowTenant) {
+    const account = await User.findById(user.id).select("tenantProfile");
+    if (!account?.tenantProfile) return null;
+    return Lease.findOne({ _id: leaseId, tenant: account.tenantProfile });
+  }
+  return null;
+};
+
 module.exports = {
   generateLeaseNumber,
   getActiveLeaseForUnit,
   hasOverlappingLease,
+  findLeaseForUser,
 };
