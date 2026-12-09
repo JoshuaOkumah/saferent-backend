@@ -23,6 +23,7 @@ const agreementAuditSchema = new mongoose.Schema(
         "AGREEMENT_CREATED",
         "DOCUMENT_GENERATED",
         "DOCUMENT_UPLOADED",
+        "DOCUMENT_UPLOAD_FAILED",
         "DOCUMENT_DOWNLOADED",
         "DOCUMENT_VIEWED",
         "TENANT_STARTED_SIGNING",

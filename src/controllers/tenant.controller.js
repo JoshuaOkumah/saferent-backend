@@ -57,7 +57,7 @@ const onboardNewTenant = async (req, res) => {
     minorRepairsLimit,
   } = req.body;
 
-  const { tenant, lease, invitation } = await onboardTenant({
+  const { tenant, lease, agreement, invitation, emailSent } = await onboardTenant({
     landlordId: req.user.id,
     landlordName: landlord.name,
     tenantData: {
@@ -98,10 +98,21 @@ const onboardNewTenant = async (req, res) => {
 
   res.status(201).json({
     success: true,
-    message: `Tenant created and invitation sent to ${email}`,
+    message: emailSent
+      ? `Tenant created and invitation sent to ${email}`
+      : `Tenant created, but the invitation email to ${email} could not be sent. Use Resend invite.`,
     data: {
       tenant,
-      lease: { leaseNumber: lease.leaseNumber, status: lease.status },
+      lease: {
+        _id: lease._id,
+        leaseNumber: lease.leaseNumber,
+        status: lease.status,
+      },
+      agreement: agreement && {
+        agreementReference: agreement.agreementReference,
+        documentStatus: agreement.documentStatus,
+      },
+      emailSent,
       invitation: {
         id: invitation._id,
         status: invitation.status,

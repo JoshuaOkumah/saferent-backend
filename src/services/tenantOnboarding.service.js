@@ -258,10 +258,14 @@ const Property = require("../models/Property");
 const TenantInvitation = require("../models/TenantInvitation");
 const RentalAgreement = require("../models/RentalAgreement");
 const ApiError = require("../utils/ApiError");
+const mongoose = require("mongoose");
 const {
-  createAgreement,
   assertLandlordBankAccount,
+  uploadPendingAgreement,
 } = require("./agreement.service");
+const { renderAgreementPDF } = require("./agreementGenerator.service");
+const { createAuditEvent } = require("./auditTrail.service");
+const { generateAgreementReference } = require("../utils/crypto");
 const { generateSecureToken } = require("../utils/token");
 const {
   generateLeaseNumber,
@@ -316,7 +320,8 @@ const onboardTenant = async ({
 
   // ── 0. The agreement needs the landlord's bank account ────────────────────
   // Checked first, so nothing is created for an agreement that can't be issued.
-  await assertLandlordBankAccount(landlordId);
+  const landlord = await User.findById(landlordId);
+  await assertLandlordBankAccount(landlord);
 
   // ── 1. Verify property ────────────────────────────────────────────────────
   const property = await Property.findOne({
@@ -386,9 +391,25 @@ const onboardTenant = async ({
     );
   }
 
-  // ── 6. Create Tenant record ───────────────────────────────────────────────
-  const tenant = await Tenant.create({
+  // ── 6. Allocate numbers ───────────────────────────────────────────────────
+  // Atomic counters, outside the transaction: a failure later leaves a gap
+  // in the numbering, never a duplicate.
+  const leaseNumber = await generateLeaseNumber();
+  const agreementReference = await generateAgreementReference(RentalAgreement);
+
+  // ── 7. Build every record in memory, with ids assigned up front ───────────
+  // Ids are fixed here so a retried transaction re-creates the same records,
+  // and so the PDF can be rendered before anything is written.
+  const tenantId = new mongoose.Types.ObjectId();
+  const userAccountId = new mongoose.Types.ObjectId();
+  const leaseId = new mongoose.Types.ObjectId();
+  const agreementId = new mongoose.Types.ObjectId();
+  const invitationId = new mongoose.Types.ObjectId();
+
+  const tenantRecord = {
+    _id: tenantId,
     owner: landlordId,
+    userAccount: userAccountId,
     firstName,
     lastName,
     email,
@@ -406,10 +427,10 @@ const onboardTenant = async ({
     governmentIdNumber: governmentIdNumber || null,
     notes: notes || null,
     status: "Pending Activation",
-  });
+  };
 
-  // ── 7. Create User account ────────────────────────────────────────────────
-  const userAccount = await User.create({
+  const userRecord = {
+    _id: userAccountId,
     name: `${firstName} ${lastName}`,
     email,
     phone,
@@ -419,17 +440,14 @@ const onboardTenant = async ({
     isVerified: false,
     accountStatus: "Pending Activation",
     createdBy: landlordId,
-    tenantProfile: tenant._id,
-  });
+    tenantProfile: tenantId,
+  };
 
-  tenant.userAccount = userAccount._id;
-  await tenant.save();
-
-  // ── 8. Create Lease — status PENDING, unit stays VACANT ──────────────────
-  const leaseNumber = await generateLeaseNumber();
-  const lease = await Lease.create({
+  // Lease is PENDING; the unit stays VACANT until both parties sign.
+  const leaseRecord = {
+    _id: leaseId,
     leaseNumber,
-    tenant: tenant._id,
+    tenant: tenantId,
     property: propertyId,
     unit: unitId,
     landlord: landlordId,
@@ -445,67 +463,172 @@ const onboardTenant = async ({
     renewalOption: renewalOption ?? true,
     minorRepairsLimit,
     notes: leaseNotes || null,
-    status: "Pending", // ← NOT Active
-    // Unit is NOT touched here — stays Vacant until both parties sign
+    status: "Pending",
+  };
+
+  // ── 8. Render the agreement PDF before writing anything ───────────────────
+  // A LibreOffice or template failure here leaves nothing behind.
+  const rendered = await renderAgreementPDF({
+    lease: new Lease(leaseRecord),
+    landlord,
+    tenant: new Tenant(tenantRecord),
+    property,
+    unit,
+    agreementReference,
   });
 
-  // ── 9. Create RentalAgreement + generate PDF ──────────────────────────
-  const agreement = await createAgreement(lease._id);
-
-  // ── 10. Generate activation token + invitation ────────────────────────────
   const { plain: activationToken, hash: tokenHash } =
     await generateSecureToken();
   const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
 
-  await TenantInvitation.updateMany(
-    { tenant: tenant._id, status: "Pending" },
-    { status: "Cancelled" },
-  );
+  // ── 9. Write everything in one transaction ────────────────────────────────
+  const session = await mongoose.startSession();
+  let tenant, lease, agreement, invitation;
+  try {
+    await session.withTransaction(async () => {
+      // Claim the unit inside the transaction. Two onboardings onto the same
+      // unit both write this document, so one of them hits a write conflict
+      // and retries, and its re-check below then sees the other's lease.
+      const claimed = await Unit.updateOne(
+        {
+          _id: unitId,
+          isArchived: { $ne: true },
+          status: { $nin: ["Occupied", "Under Maintenance"] },
+        },
+        { $currentDate: { updatedAt: true } },
+        { session },
+      );
+      if (claimed.matchedCount === 0) {
+        throw new ApiError(400, "This unit is no longer available");
+      }
+      const inProgress = await Lease.findOne({
+        unit: unitId,
+        status: { $in: ["Active", "Pending"] },
+      }).session(session);
+      if (inProgress) {
+        throw new ApiError(
+          400,
+          "This unit already has a lease in progress. Complete or cancel it before onboarding a new tenant.",
+        );
+      }
 
-  const invitation = await TenantInvitation.create({
-    tenant: tenant._id,
-    userAccount: userAccount._id,
-    invitedBy: landlordId,
-    email,
-    tokenHash,
-    expiresAt,
-    status: "Pending",
-    propertyName: property.name,
-    unitNumber: unit.unitNumber,
-    landlordName,
-  });
+      [tenant] = await Tenant.create([tenantRecord], { session });
+      await User.create([userRecord], { session });
+      [lease] = await Lease.create([leaseRecord], { session });
 
-  // ── 11. Send invitation email ─────────────────────────────────────────────
+      // The document is hashed but not uploaded yet: no URL, so it can't be
+      // signed until the upload after commit succeeds.
+      [agreement] = await RentalAgreement.create(
+        [
+          {
+            _id: agreementId,
+            lease: leaseId,
+            agreementReference,
+            agreementType: rendered.agreementType,
+            currentVersion: 1,
+            versions: [
+              {
+                version: 1,
+                documentHash: rendered.documentHash,
+                pdfChecksum: rendered.pdfChecksum,
+                generatedAt: rendered.generatedAt,
+                isActive: true,
+                generationTrigger: "lease_created",
+              },
+            ],
+            document: {
+              documentHash: rendered.documentHash,
+              pdfChecksum: rendered.pdfChecksum,
+              generatedAt: rendered.generatedAt,
+            },
+            documentStatus: "pending_upload",
+            status: "Pending",
+          },
+        ],
+        { session },
+      );
+
+      [invitation] = await TenantInvitation.create(
+        [
+          {
+            _id: invitationId,
+            tenant: tenantId,
+            userAccount: userAccountId,
+            invitedBy: landlordId,
+            email,
+            tokenHash,
+            expiresAt,
+            status: "Pending",
+            propertyName: property.name,
+            unitNumber: unit.unitNumber,
+            landlordName,
+          },
+        ],
+        { session },
+      );
+
+      await createAuditEvent(
+        {
+          agreement: agreementId,
+          agreementReference,
+          event: "AGREEMENT_CREATED",
+          actorRole: "system",
+          agreementVersion: 1,
+          documentHash: rendered.documentHash,
+          metadata: { leaseId, agreementType: rendered.agreementType },
+        },
+        session,
+      );
+    });
+  } finally {
+    await session.endSession();
+  }
+
+  // ── 10. Upload the PDF, after commit ──────────────────────────────────────
+  // A failed upload flags the agreement for regeneration rather than undoing
+  // the onboarding.
+  agreement = await uploadPendingAgreement(agreementId, rendered.buffer);
+
+  // ── 11. Send the invitation email ─────────────────────────────────────────
+  // The records are committed, so a mail failure is reported, not thrown;
+  // the landlord can use "Resend invite".
   const activationUrl = `${process.env.CLIENT_URL}/activate?token=${activationToken}&email=${encodeURIComponent(email)}`;
-
-  await sendEmail({
-    to: email,
-    subject: `You've been invited to RentSafe by ${landlordName}`,
-    html: tenantInvitationEmailHTML({
-      landlordName,
-      propertyName: property.name,
-      unitNumber: unit.unitNumber,
-      activationUrl,
-      tenantFirstName: firstName,
-    }),
-  });
+  let emailSent = true;
+  try {
+    await sendEmail({
+      to: email,
+      subject: `You've been invited to RentSafe by ${landlordName}`,
+      html: tenantInvitationEmailHTML({
+        landlordName,
+        propertyName: property.name,
+        unitNumber: unit.unitNumber,
+        activationUrl,
+        tenantFirstName: firstName,
+      }),
+    });
+  } catch (err) {
+    emailSent = false;
+    console.error("[Onboarding] Invitation email failed:", err.message);
+  }
 
   await logActivity({
     actor: landlordId,
     action: "TENANT_CREATED",
     entity: "Tenant",
-    entityId: tenant._id,
+    entityId: tenantId,
     meta: {
       name: `${firstName} ${lastName}`,
       email,
       leaseNumber,
       unitNumber: unit.unitNumber,
       propertyName: property.name,
+      emailSent,
+      documentStatus: agreement?.documentStatus,
       note: "Lease is PENDING — unit remains VACANT until agreement is fully signed",
     },
   });
 
-  return { tenant, lease, agreement, invitation };
+  return { tenant, lease, agreement, invitation, emailSent };
 };
 
 module.exports = { onboardTenant };

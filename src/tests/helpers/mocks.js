@@ -55,6 +55,22 @@ jest.mock("../../../src/services/agreementGenerator.service.js", () => ({
     generatedAt: new Date(),
     agreementType: "Annually",
   }),
+  // Onboarding renders before its transaction and uploads after commit.
+  renderAgreementPDF: jest.fn().mockImplementation(async () => ({
+    buffer: Buffer.from("%PDF-mock"),
+    documentHash:
+      "mockhash123abc456def789ghi012jkl345mno678pqr901stu234vwx567yz",
+    pdfChecksum: "mockchecksum123abc456def",
+    generatedAt: new Date(),
+    agreementType: "Annually",
+  })),
+  uploadAgreementPDF: jest.fn().mockImplementation(async () => ({
+    publicId: "rentsafe/agreements/mock-agreement",
+    secureUrl: "https://res.cloudinary.com/test/mock-agreement.pdf",
+    resourceType: "raw",
+    format: "pdf",
+    bytes: 71514,
+  })),
   getAgreementType: jest.fn().mockReturnValue("Annually"),
   selectTemplate: jest.fn().mockReturnValue("/mock/template.docx"),
 }));

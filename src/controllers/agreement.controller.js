@@ -6,6 +6,7 @@ const User = require("../models/User");
 const ApiError = require("../utils/ApiError");
 const {
   processSignature,
+  regenerateAgreement,
   voidAgreement,
   verifyAgreementIntegrity,
 } = require("../services/agreement.service");
@@ -58,7 +59,7 @@ const getSigningStatus = async (req, res) => {
   const agreement = await RentalAgreement.findOne({
     lease: req.params.leaseId,
   }).select(
-    "status isLocked currentVersion tenantSignature landlordSignature document agreementReference",
+    "status isLocked currentVersion tenantSignature landlordSignature document documentStatus agreementReference",
   );
 
   if (!agreement) throw new ApiError(404, "Agreement not found");
@@ -71,6 +72,7 @@ const getSigningStatus = async (req, res) => {
       isLocked: agreement.isLocked,
       currentVersion: agreement.currentVersion,
       documentAvailable: !!agreement.document?.secureUrl,
+      documentStatus: agreement.documentStatus,
       documentUrl: agreement.isLocked
         ? agreement.document?.secureUrl
         : undefined,
@@ -319,7 +321,43 @@ const getEvidencePackage = async (req, res) => {
   });
 };
 
+// ─── POST /api/agreements/:leaseId/regenerate ─────────────────────────────────
+// Re-renders and re-uploads the agreement, e.g. after a failed upload left it
+// flagged "needs_regeneration". The lease's own landlord only; refused once
+// the agreement is locked. Any partial signatures are cleared.
+const regenerate = async (req, res) => {
+  const lease = await findLeaseForUser(req.params.leaseId, req.user, {
+    allowAdmin: false,
+    allowTenant: false,
+  });
+  if (!lease) throw new ApiError(404, "Lease not found");
+  if (!["Draft", "Pending"].includes(lease.status)) {
+    throw new ApiError(
+      400,
+      "Only an agreement awaiting signatures can be regenerated",
+    );
+  }
+
+  const agreement = await regenerateAgreement(
+    lease._id,
+    req.user.id,
+    "manual_regeneration",
+  );
+
+  res.status(200).json({
+    success: true,
+    message: "Agreement regenerated",
+    data: {
+      agreementReference: agreement.agreementReference,
+      currentVersion: agreement.currentVersion,
+      documentStatus: agreement.documentStatus,
+      documentAvailable: !!agreement.document?.secureUrl,
+    },
+  });
+};
+
 module.exports = {
+  regenerate,
   getAgreement,
   getSigningStatus,
   tenantSign,
