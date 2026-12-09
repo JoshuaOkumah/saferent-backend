@@ -38,17 +38,12 @@ const generateAgreementReference = async (AgreementModel) => {
   const year = new Date().getFullYear();
   const prefix = `RS-AGR-${year}-`;
 
-  const latest = await AgreementModel.findOne(
-    { agreementReference: new RegExp(`^${prefix}`) },
-    { agreementReference: 1 },
-    { sort: { agreementReference: -1 } },
+  // Atomic per-year counter, so concurrent requests never share a number.
+  // Required here rather than at the top: counter.js loads a model.
+  const { nextSequence, maxNumericSuffix } = require("./counter");
+  const nextNumber = await nextSequence(`agreementReference:${year}`, () =>
+    maxNumericSuffix(AgreementModel, "agreementReference", prefix),
   );
-
-  let nextNumber = 1;
-  if (latest) {
-    const parts = latest.agreementReference.split("-");
-    nextNumber = parseInt(parts[3], 10) + 1;
-  }
 
   return `${prefix}${String(nextNumber).padStart(6, "0")}`;
 };

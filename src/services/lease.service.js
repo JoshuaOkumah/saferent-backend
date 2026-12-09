@@ -75,22 +75,19 @@
 const mongoose = require("mongoose");
 const Lease = require("../models/Lease");
 const User = require("../models/User");
+const { nextSequence, maxNumericSuffix } = require("../utils/counter");
 
+/**
+ * Next lease number, LS-YYYY-0001. Drawn from an atomic per-year counter
+ * so concurrent requests never get the same number.
+ */
 const generateLeaseNumber = async () => {
   const year = new Date().getFullYear();
   const prefix = `LS-${year}-`;
 
-  const latest = await Lease.findOne(
-    { leaseNumber: new RegExp(`^${prefix}`) },
-    { leaseNumber: 1 },
-    { sort: { leaseNumber: -1 } },
+  const nextNumber = await nextSequence(`leaseNumber:${year}`, () =>
+    maxNumericSuffix(Lease, "leaseNumber", prefix),
   );
-
-  let nextNumber = 1;
-  if (latest) {
-    const parts = latest.leaseNumber.split("-");
-    nextNumber = parseInt(parts[2], 10) + 1;
-  }
 
   return `${prefix}${String(nextNumber).padStart(4, "0")}`;
 };
