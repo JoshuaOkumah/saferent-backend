@@ -44,6 +44,35 @@ describe("numberToWords utility", () => {
     const result = toNairaWords(500000.5);
     expect(result).toMatch(/Fifty Kobo/);
   });
+  // The usual Nigerian legal form: "and" after a hundred, and before a last
+  // part under a hundred that follows a larger one.
+  test.each([
+    [850000, "Eight Hundred and Fifty Thousand"],
+    [101, "One Hundred and One"],
+    [120, "One Hundred and Twenty"],
+    [1050, "One Thousand and Fifty"],
+    [1000050, "One Million and Fifty"],
+    [1100, "One Thousand One Hundred"],
+    [250000000, "Two Hundred and Fifty Million"],
+    [70833, "Seventy Thousand Eight Hundred and Thirty Three"],
+  ])("numberToWords(%d) is %s", (n, words) => {
+    expect(numberToWords(n)).toBe(words);
+  });
+
+  test("toNairaWords: the agreement's phrase for ₦850,000", () => {
+    expect(toNairaWords(850000)).toBe("Eight Hundred and Fifty Thousand Naira Only");
+  });
+
+  test("toNairaWords: naira and kobo", () => {
+    expect(toNairaWords(70833.33)).toBe(
+      "Seventy Thousand Eight Hundred and Thirty Three Naira and Thirty Three Kobo Only",
+    );
+  });
+
+  test("small day counts are unchanged", () => {
+    expect(numberToWords(7)).toBe("Seven");
+    expect(numberToWords(21)).toBe("Twenty One");
+  });
 });
 
 // ── crypto utilities ──────────────────────────────────────────────────────────

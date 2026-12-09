@@ -1,4 +1,6 @@
 const mongoose = require("mongoose");
+const { toNairaWords } = require("../utils/numberToWords");
+const { instalmentAmount } = require("../utils/rent");
 
 const leaseDocumentSchema = new mongoose.Schema(
   {
@@ -158,7 +160,13 @@ const leaseSchema = new mongoose.Schema(
       default: null,
     },
   },
-  { timestamps: true },
+  {
+    timestamps: true,
+    // The amounts in words, exactly as the agreement prints them. Output
+    // keeps "_id" only: the "id" virtual stays usable in code.
+    toJSON: { virtuals: true, transform: (doc, ret) => { delete ret.id; return ret; } },
+    toObject: { virtuals: true, transform: (doc, ret) => { delete ret.id; return ret; } },
+  },
 );
 
 // ─── Indexes ──────────────────────────────────────────────────────────────────
@@ -166,5 +174,17 @@ leaseSchema.index({ landlord: 1, status: 1 });
 leaseSchema.index({ unit: 1, status: 1 });
 leaseSchema.index({ tenant: 1 });
 leaseSchema.index({ endDate: 1, status: 1 }); // for expiry jobs
+
+// The rent in words, exactly as the agreement prints it (toNairaWords), so
+// clients show the same phrase rather than computing their own:
+// "Eight Hundred and Fifty Thousand Naira Only".
+leaseSchema.virtual("rentAmountInWords").get(function () {
+  return typeof this.rentAmount === "number" ? toNairaWords(this.rentAmount) : undefined;
+});
+// What's paid each billing period, in words (the same as the rent for an
+// annual lease), as printed in the agreement's instalment clauses.
+leaseSchema.virtual("instalmentAmountInWords").get(function () {
+  return typeof this.rentAmount === "number" ? toNairaWords(instalmentAmount(this)) : undefined;
+});
 
 module.exports = mongoose.model("Lease", leaseSchema);
