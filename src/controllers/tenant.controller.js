@@ -543,14 +543,22 @@ const archiveTenant = async (req, res) => {
   if (tenant.status === "Archived")
     throw new ApiError(400, "Tenant is already archived");
 
-  const activeLease = await Lease.findOne({
+  // A live lease would be stranded: an Active one needs terminating, and a
+  // Draft or Pending one (awaiting signatures) needs cancelling first.
+  const liveLease = await Lease.findOne({
     tenant: tenant._id,
-    status: "Active",
-  });
-  if (activeLease) {
+    status: { $in: ["Draft", "Pending", "Active"] },
+  }).sort({ status: 1 }); // "Active" sorts first, so it wins the message
+  if (liveLease?.status === "Active") {
     throw new ApiError(
       400,
       "Cannot archive a tenant with an active lease. Terminate the lease first.",
+    );
+  }
+  if (liveLease) {
+    throw new ApiError(
+      400,
+      "Cannot archive a tenant with a lease awaiting signatures. Cancel the lease first.",
     );
   }
 
