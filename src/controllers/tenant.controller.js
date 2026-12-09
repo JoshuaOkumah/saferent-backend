@@ -5,6 +5,7 @@ const Lease = require("../models/Lease");
 const Unit = require("../models/Unit");
 const TenantInvitation = require("../models/TenantInvitation");
 const ApiError = require("../utils/ApiError");
+const escapeRegex = require("../utils/escapeRegex");
 
 const { logActivity } = require("../services/activityLog.service");
 const { onboardTenant } = require("../services/tenantOnboarding.service");
@@ -370,7 +371,8 @@ const getTenants = async (req, res) => {
   if (status) filter.status = status;
 
   if (search) {
-    const regex = new RegExp(search, "i");
+    // Matched literally: "(" or "a.c" in a search must not be regex syntax.
+    const regex = new RegExp(escapeRegex(search), "i");
     filter.$or = [
       { firstName: regex },
       { lastName: regex },

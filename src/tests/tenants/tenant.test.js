@@ -410,6 +410,26 @@ describe("Tenant Endpoints", () => {
       });
     });
 
+    test("200 — regex characters in search are matched literally", async () => {
+      // "(" was an invalid regex (500); now it simply finds nothing.
+      const paren = await api.get("/api/tenants?search=(", token);
+      expect(paren.status).toBe(200);
+      expect(paren.body.data).toHaveLength(0);
+
+      // "." no longer matches any character: "A.ice" must not find Alice.
+      const dot = await api.get("/api/tenants?search=A.ice", token);
+      expect(dot.status).toBe(200);
+      expect(dot.body.data).toHaveLength(0);
+
+      const star = await api.get("/api/tenants?search=.*", token);
+      expect(star.status).toBe(200);
+      expect(star.body.data).toHaveLength(0);
+
+      // A plain search still matches part of a name, ignoring case.
+      const plain = await api.get("/api/tenants?search=lic", token);
+      expect(plain.body.data.map((t) => t.firstName)).toEqual(["Alice"]);
+    });
+
     test("200 — returns landlord's tenants only", async () => {
       const other = await createOtherLandlord({
         email: "othertenantland@test.com",
