@@ -380,11 +380,15 @@ const processSignature = async ({
   nonce,
 }) => {
   const session = await mongoose.startSession();
+  // Set when the integrity check fails, so the failure can be audited after
+  // the transaction aborts (anything written inside it is rolled back).
+  let integrityFailure = null;
 
   try {
     let result;
 
     await session.withTransaction(async () => {
+      integrityFailure = null;
       // ── Idempotency check ───────────────────────────────────────────────
       const agreementCheck = await RentalAgreement.findOne({ lease: leaseId })
         .select("+signingNonces")
@@ -421,6 +425,13 @@ const processSignature = async ({
         throw new ApiError(500, "No active agreement version found");
 
       if (activeVersion.documentHash !== agreement.document.documentHash) {
+        integrityFailure = {
+          agreement: agreement._id,
+          agreementReference: agreement.agreementReference,
+          agreementVersion: activeVersion.version,
+          expectedHash: activeVersion.documentHash,
+          actualHash: agreement.document.documentHash,
+        };
         throw new ApiError(
           409,
           "Document integrity check failed. The agreement has been modified. Please contact support.",
@@ -611,6 +622,31 @@ const processSignature = async ({
     });
 
     return result;
+  } catch (err) {
+    // The refused signature is evidence too: record who tried, on which
+    // version, and the two hashes that didn't match. Written outside the
+    // aborted transaction so it persists.
+    if (integrityFailure) {
+      await createAuditEvent({
+        agreement: integrityFailure.agreement,
+        agreementReference: integrityFailure.agreementReference,
+        event: "DOCUMENT_INTEGRITY_FAILED",
+        actor: signerUserId,
+        actorRole: signerRole,
+        actorEmail: signerEmail,
+        actorName: signerName,
+        ipAddress,
+        userAgent,
+        agreementVersion: integrityFailure.agreementVersion,
+        documentHash: integrityFailure.actualHash,
+        metadata: {
+          expectedHash: integrityFailure.expectedHash,
+          actualHash: integrityFailure.actualHash,
+          attemptedBy: signerRole,
+        },
+      });
+    }
+    throw err;
   } finally {
     await session.endSession();
   }
