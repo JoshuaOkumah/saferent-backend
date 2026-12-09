@@ -8,6 +8,7 @@ const {
   landlordSign,
   getAuditTrail,
   getEvidencePackage,
+  regenerate,
 } = require("../controllers/agreement.controller");
 
 const protect = require("../middleware/protect");
@@ -25,6 +26,7 @@ router.patch(
   restrictTo("landlord", "admin"),
   landlordSign,
 );
+router.post("/:leaseId/regenerate", restrictTo("landlord"), regenerate);
 router.get("/:leaseId/audit", restrictTo("landlord", "admin"), getAuditTrail);
 router.get(
   "/:leaseId/evidence",

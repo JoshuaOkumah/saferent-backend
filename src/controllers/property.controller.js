@@ -1,6 +1,7 @@
 const Property = require("../models/Property");
 const Unit = require("../models/Unit");
 const ApiError = require("../utils/ApiError");
+const escapeRegex = require("../utils/escapeRegex");
 const { getPropertyStats } = require("../services/property.service");
 const { logActivity } = require("../services/activityLog.service");
 
@@ -65,7 +66,7 @@ const getProperties = async (req, res) => {
     filter.$text = { $search: search };
   }
 
-  if (state) filter.state = new RegExp(state, "i");
+  if (state) filter.state = new RegExp(escapeRegex(state), "i");
   if (propertyType) filter.propertyType = propertyType;
 
   const skip = (Number(page) - 1) * Number(limit);

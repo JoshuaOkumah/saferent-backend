@@ -13,6 +13,7 @@ const {
   createTenantUserAccount,
   createInvitation,
   createActiveLease,
+  createLease,
 } = require("../factories");
 const Tenant = require("../../../src/models/Tenant");
 const Unit = require("../../../src/models/Unit");
@@ -410,6 +411,26 @@ describe("Tenant Endpoints", () => {
       });
     });
 
+    test("200 — regex characters in search are matched literally", async () => {
+      // "(" was an invalid regex (500); now it simply finds nothing.
+      const paren = await api.get("/api/tenants?search=(", token);
+      expect(paren.status).toBe(200);
+      expect(paren.body.data).toHaveLength(0);
+
+      // "." no longer matches any character: "A.ice" must not find Alice.
+      const dot = await api.get("/api/tenants?search=A.ice", token);
+      expect(dot.status).toBe(200);
+      expect(dot.body.data).toHaveLength(0);
+
+      const star = await api.get("/api/tenants?search=.*", token);
+      expect(star.status).toBe(200);
+      expect(star.body.data).toHaveLength(0);
+
+      // A plain search still matches part of a name, ignoring case.
+      const plain = await api.get("/api/tenants?search=lic", token);
+      expect(plain.body.data.map((t) => t.firstName)).toEqual(["Alice"]);
+    });
+
     test("200 — returns landlord's tenants only", async () => {
       const other = await createOtherLandlord({
         email: "othertenantland@test.com",
@@ -573,8 +594,44 @@ describe("Tenant Endpoints", () => {
       await createActiveLease(tenant._id, property._id, unit._id, landlord._id);
       const res = await api.delete(`/api/tenants/${tenant._id}`, token);
       expect(res.status).toBe(400);
-      expect(res.body.message).toMatch(/active lease/i);
+      expect(res.body.message).toBe(
+        "Cannot archive a tenant with an active lease. Terminate the lease first.",
+      );
     });
+
+    test.each(["Pending", "Draft"])(
+      "400 — cannot archive a tenant with a %s lease awaiting signatures",
+      async (status) => {
+        const tenant = await createTenant(landlord._id, {
+          email: `pendinglease-${status}@test.com`,
+        });
+        await createLease(tenant._id, property._id, unit._id, landlord._id, {
+          status,
+        });
+        const res = await api.delete(`/api/tenants/${tenant._id}`, token);
+        expect(res.status).toBe(400);
+        expect(res.body.message).toBe(
+          "Cannot archive a tenant with a lease awaiting signatures. Cancel the lease first.",
+        );
+        expect((await Tenant.findById(tenant._id)).status).not.toBe("Archived");
+      },
+    );
+
+    test.each(["Cancelled", "Terminated", "Expired"])(
+      "200 — a tenant whose only lease is %s can be archived",
+      async (status) => {
+        const tenant = await createTenant(landlord._id, {
+          email: `endedlease-${status}@test.com`,
+          status: "Former",
+        });
+        await createLease(tenant._id, property._id, unit._id, landlord._id, {
+          status,
+        });
+        const res = await api.delete(`/api/tenants/${tenant._id}`, token);
+        expect(res.status).toBe(200);
+        expect((await Tenant.findById(tenant._id)).status).toBe("Archived");
+      },
+    );
 
     test("400 — cannot archive already archived tenant", async () => {
       const tenant = await createTenant(landlord._id, {

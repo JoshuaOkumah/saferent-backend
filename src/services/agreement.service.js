@@ -8,6 +8,7 @@ const User = require("../models/User");
 const Property = require("../models/Property");
 const {
   generateAgreementPDF,
+  uploadAgreementPDF,
   getAgreementType,
 } = require("./agreementGenerator.service");
 const {
@@ -164,6 +165,72 @@ const createAgreement = async (leaseId, session = null) => {
 };
 
 /**
+ * Upload an agreement's rendered PDF after the records that reference it
+ * have been committed (tenant onboarding). On success the document becomes
+ * signable (documentStatus "ready"). On failure nothing is rolled back: the
+ * agreement is flagged "needs_regeneration" so the landlord can regenerate
+ * it, and signing stays refused because there is no document URL.
+ *
+ * Never throws. Returns the updated agreement.
+ */
+const uploadPendingAgreement = async (agreementId, buffer) => {
+  const agreement = await RentalAgreement.findById(agreementId);
+  if (!agreement) return null;
+  const lease = await Lease.findById(agreement.lease).select("paymentFrequency");
+
+  try {
+    const cloudinaryMeta = await uploadAgreementPDF(buffer, {
+      agreementReference: agreement.agreementReference,
+      paymentFrequency: lease?.paymentFrequency,
+    });
+
+    const version = agreement.versions.find(
+      (v) => v.version === agreement.currentVersion,
+    );
+    if (version) version.cloudinary = cloudinaryMeta;
+    agreement.document.publicId = cloudinaryMeta.publicId;
+    agreement.document.secureUrl = cloudinaryMeta.secureUrl;
+    agreement.documentStatus = "ready";
+    await agreement.save();
+
+    for (const event of ["DOCUMENT_GENERATED", "DOCUMENT_UPLOADED"]) {
+      await createAuditEvent({
+        agreement: agreement._id,
+        agreementReference: agreement.agreementReference,
+        event,
+        actorRole: "system",
+        agreementVersion: agreement.currentVersion,
+        documentHash: agreement.document.documentHash,
+        metadata: {
+          cloudinaryPublicId: cloudinaryMeta.publicId,
+          bytes: cloudinaryMeta.bytes,
+        },
+      });
+    }
+  } catch (err) {
+    console.error(
+      "[Agreement] Upload failed for",
+      agreement.agreementReference,
+      "-",
+      err.message,
+    );
+    agreement.documentStatus = "needs_regeneration";
+    await agreement.save();
+    await createAuditEvent({
+      agreement: agreement._id,
+      agreementReference: agreement.agreementReference,
+      event: "DOCUMENT_UPLOAD_FAILED",
+      actorRole: "system",
+      agreementVersion: agreement.currentVersion,
+      documentHash: agreement.document.documentHash,
+      metadata: { error: err.message },
+    });
+  }
+
+  return agreement;
+};
+
+/**
  * Regenerate agreement when lease details change before signing.
  * Archives the previous version. Blocked after locking.
  */
@@ -230,6 +297,7 @@ const regenerateAgreement = async (
     pdfChecksum: generated.pdfChecksum,
     generatedAt: generated.generatedAt,
   };
+  agreement.documentStatus = "ready";
 
   // Reset any partial signatures — parties must sign the new version
   if (
@@ -549,6 +617,7 @@ const voidAgreement = async (leaseId, actorId = null, session = null) => {
 module.exports = {
   assertLandlordBankAccount,
   createAgreement,
+  uploadPendingAgreement,
   regenerateAgreement,
   verifyAgreementIntegrity,
   processSignature,

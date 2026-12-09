@@ -1,6 +1,7 @@
 const Payment = require("../models/Payment");
 const Lease = require("../models/Lease");
 const ApiError = require("../utils/ApiError");
+const { findLeaseForUser } = require("../services/lease.service");
 const {
   createPayment,
   initializeCheckout,
@@ -90,9 +91,9 @@ const getMyPayments = async (req, res) => {
 // ─── GET /api/leases/:id/payments ─────────────────────────────────────────────
 // Landlord views payment history for a specific lease
 const getLeasePayments = async (req, res) => {
-  const lease = await Lease.findOne({
-    _id: req.params.id,
-    landlord: req.user.id,
+  // The lease's landlord, or an admin (read-only).
+  const lease = await findLeaseForUser(req.params.id, req.user, {
+    allowTenant: false,
   });
   if (!lease) throw new ApiError(404, "Lease not found");
 

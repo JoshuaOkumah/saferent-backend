@@ -152,7 +152,7 @@ describe("Payment Endpoints", () => {
       expect(res.body.message).toMatch(/unsupported currency/i);
     });
 
-    test("403 — tenant cannot create payment for a lease that is not theirs", async () => {
+    test("404 — another tenant's lease looks like one that doesn't exist", async () => {
       const otherStack = await createFullStack();
       const res = await api.post(
         "/api/payments",
@@ -163,7 +163,8 @@ describe("Payment Endpoints", () => {
         },
         stack.tenantToken,
       );
-      expect(res.status).toBe(403);
+      expect(res.status).toBe(404);
+      expect(res.body.message).toBe("Lease not found");
     });
 
     test("400 — invalid month", async () => {
@@ -273,7 +274,7 @@ describe("Payment Endpoints", () => {
       expect(res.status).toBe(400);
     });
 
-    test("403 — other tenant cannot checkout this payment", async () => {
+    test("404 — another tenant's payment looks like one that doesn't exist", async () => {
       const payment = await createPayment(
         stack.lease._id,
         stack.tenant._id,
@@ -282,7 +283,8 @@ describe("Payment Endpoints", () => {
       );
       const otherStack = await createFullStack();
       const res = await checkout(payment, otherStack.tenantToken);
-      expect(res.status).toBe(403);
+      expect(res.status).toBe(404);
+      expect(res.body.message).toBe("Payment not found");
     });
 
     test("403 — landlord cannot start a checkout for the tenant's payment", async () => {

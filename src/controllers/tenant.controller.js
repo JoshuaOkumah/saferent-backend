@@ -5,6 +5,7 @@ const Lease = require("../models/Lease");
 const Unit = require("../models/Unit");
 const TenantInvitation = require("../models/TenantInvitation");
 const ApiError = require("../utils/ApiError");
+const escapeRegex = require("../utils/escapeRegex");
 
 const { logActivity } = require("../services/activityLog.service");
 const { onboardTenant } = require("../services/tenantOnboarding.service");
@@ -57,7 +58,7 @@ const onboardNewTenant = async (req, res) => {
     minorRepairsLimit,
   } = req.body;
 
-  const { tenant, lease, invitation } = await onboardTenant({
+  const { tenant, lease, agreement, invitation, emailSent } = await onboardTenant({
     landlordId: req.user.id,
     landlordName: landlord.name,
     tenantData: {
@@ -98,10 +99,21 @@ const onboardNewTenant = async (req, res) => {
 
   res.status(201).json({
     success: true,
-    message: `Tenant created and invitation sent to ${email}`,
+    message: emailSent
+      ? `Tenant created and invitation sent to ${email}`
+      : `Tenant created, but the invitation email to ${email} could not be sent. Use Resend invite.`,
     data: {
       tenant,
-      lease: { leaseNumber: lease.leaseNumber, status: lease.status },
+      lease: {
+        _id: lease._id,
+        leaseNumber: lease.leaseNumber,
+        status: lease.status,
+      },
+      agreement: agreement && {
+        agreementReference: agreement.agreementReference,
+        documentStatus: agreement.documentStatus,
+      },
+      emailSent,
       invitation: {
         id: invitation._id,
         status: invitation.status,
@@ -359,7 +371,8 @@ const getTenants = async (req, res) => {
   if (status) filter.status = status;
 
   if (search) {
-    const regex = new RegExp(search, "i");
+    // Matched literally: "(" or "a.c" in a search must not be regex syntax.
+    const regex = new RegExp(escapeRegex(search), "i");
     filter.$or = [
       { firstName: regex },
       { lastName: regex },
@@ -530,14 +543,22 @@ const archiveTenant = async (req, res) => {
   if (tenant.status === "Archived")
     throw new ApiError(400, "Tenant is already archived");
 
-  const activeLease = await Lease.findOne({
+  // A live lease would be stranded: an Active one needs terminating, and a
+  // Draft or Pending one (awaiting signatures) needs cancelling first.
+  const liveLease = await Lease.findOne({
     tenant: tenant._id,
-    status: "Active",
-  });
-  if (activeLease) {
+    status: { $in: ["Draft", "Pending", "Active"] },
+  }).sort({ status: 1 }); // "Active" sorts first, so it wins the message
+  if (liveLease?.status === "Active") {
     throw new ApiError(
       400,
       "Cannot archive a tenant with an active lease. Terminate the lease first.",
+    );
+  }
+  if (liveLease) {
+    throw new ApiError(
+      400,
+      "Cannot archive a tenant with a lease awaiting signatures. Cancel the lease first.",
     );
   }
 

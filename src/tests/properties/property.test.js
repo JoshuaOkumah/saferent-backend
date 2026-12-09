@@ -122,6 +122,16 @@ describe("Property Endpoints", () => {
       });
     });
 
+    test("200 — the state filter matches regex characters literally", async () => {
+      const bad = await api.get("/api/properties?state=(", token);
+      expect(bad.status).toBe(200);
+      expect(bad.body.data).toHaveLength(0);
+      const dot = await api.get("/api/properties?state=.mo", token);
+      expect(dot.body.data).toHaveLength(0);
+      const ok = await api.get("/api/properties?state=imo", token);
+      expect(ok.body.data).toHaveLength(2);
+    });
+
     test("200 — includes live occupancy stats", async () => {
       const res = await api.get("/api/properties", token);
       expect(res.status).toBe(200);

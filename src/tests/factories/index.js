@@ -8,6 +8,8 @@ const TenantInvitation = require("../../../src/models/TenantInvitation");
 const RentalAgreement = require("../../../src/models/RentalAgreement");
 const Payment = require("../../../src/models/Payment");
 const generateTransactionReference = require("../../../src/utils/generateTransactionReference");
+const { generateLeaseNumber } = require("../../../src/services/lease.service");
+const { generateAgreementReference } = require("../../../src/utils/crypto");
 
 // ─── Property factory ─────────────────────────────────────────────────────────
 const createProperty = async (ownerId, overrides = {}) => {
@@ -84,8 +86,8 @@ const createLease = async (
   landlordId,
   overrides = {},
 ) => {
-  const year = new Date().getFullYear();
-  const leaseNumber = `LS-${year}-${Math.floor(Math.random() * 9000) + 1000}`;
+  // The real counter, so factory numbers never collide with API-issued ones.
+  const leaseNumber = await generateLeaseNumber();
 
   return Lease.create({
     leaseNumber,
@@ -142,8 +144,7 @@ const createAgreement = async (
   propertyId,
   overrides = {},
 ) => {
-  const year = new Date().getFullYear();
-  const ref = `RS-AGR-${year}-${Math.floor(Math.random() * 900000) + 100000}`;
+  const ref = await generateAgreementReference(RentalAgreement);
 
   const agreement = await RentalAgreement.create({
     lease: leaseId,

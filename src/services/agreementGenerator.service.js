@@ -441,17 +441,17 @@ const applySequentialBlanks = (xml, placeholders) => {
 };
 
 /**
- * Main generation pipeline:
+ * Render the agreement PDF locally, without uploading it:
  * 1. Read template
  * 2. Unzip docx
  * 3. Apply placeholders to XML
  * 4. Repack docx
  * 5. Convert to PDF via LibreOffice
  * 6. Hash PDF
- * 7. Upload to Cloudinary
- * 8. Return metadata
+ * Returns { buffer, documentHash, pdfChecksum, generatedAt, agreementType }.
+ * Onboarding renders before its transaction and uploads after it commits.
  */
-const generateAgreementPDF = async ({
+const renderAgreementPDF = async ({
   lease,
   landlord,
   tenant,
@@ -509,47 +509,19 @@ const generateAgreementPDF = async ({
     }
 
     // ── 6. Hash the PDF ───────────────────────────────────────────────────
-    const pdfBuffer = fs.readFileSync(pdfPath);
-    const documentHash = sha256(pdfBuffer);
-    const pdfChecksum = crypto
-      .createHash("md5")
-      .update(pdfBuffer)
-      .digest("hex");
-
-    // ── 7. Upload to Cloudinary ───────────────────────────────────────────
-    const cloudinaryResult = await new Promise((resolve, reject) => {
-      cloudinary.uploader
-        .upload_stream(
-          {
-            resource_type: "raw",
-            folder: "rentsafe/agreements",
-            public_id: `${agreementReference}-v${Date.now()}`,
-            format: "pdf",
-            tags: ["agreement", lease.paymentFrequency.toLowerCase()],
-          },
-          (err, result) => {
-            if (err) return reject(err);
-            resolve(result);
-          },
-        )
-        .end(pdfBuffer);
-    });
+    const buffer = fs.readFileSync(pdfPath);
+    const documentHash = sha256(buffer);
+    const pdfChecksum = crypto.createHash("md5").update(buffer).digest("hex");
 
     return {
-      cloudinary: {
-        publicId: cloudinaryResult.public_id,
-        secureUrl: cloudinaryResult.secure_url,
-        resourceType: cloudinaryResult.resource_type,
-        format: cloudinaryResult.format,
-        bytes: cloudinaryResult.bytes,
-      },
+      buffer,
       documentHash,
       pdfChecksum,
       generatedAt: new Date(),
       agreementType: getAgreementType(lease.paymentFrequency),
     };
   } finally {
-    // ── 8. Always clean up temp files ─────────────────────────────────────
+    // ── 7. Always clean up temp files ─────────────────────────────────────
     try {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     } catch {
@@ -558,8 +530,59 @@ const generateAgreementPDF = async ({
   }
 };
 
+/**
+ * Upload a rendered agreement PDF to Cloudinary.
+ * Returns the `cloudinary` metadata stored on the agreement version.
+ */
+const uploadAgreementPDF = async (
+  buffer,
+  { agreementReference, paymentFrequency },
+) => {
+  const result = await new Promise((resolve, reject) => {
+    cloudinary.uploader
+      .upload_stream(
+        {
+          resource_type: "raw",
+          folder: "rentsafe/agreements",
+          public_id: `${agreementReference}-v${Date.now()}`,
+          format: "pdf",
+          tags: ["agreement", String(paymentFrequency).toLowerCase()],
+        },
+        (err, res) => {
+          if (err) return reject(err);
+          resolve(res);
+        },
+      )
+      .end(buffer);
+  });
+
+  return {
+    publicId: result.public_id,
+    secureUrl: result.secure_url,
+    resourceType: result.resource_type,
+    format: result.format,
+    bytes: result.bytes,
+  };
+};
+
+/**
+ * Render and upload in one step (lease creation, regeneration).
+ * Same return shape as before the split: { cloudinary, documentHash,
+ * pdfChecksum, generatedAt, agreementType }.
+ */
+const generateAgreementPDF = async (args) => {
+  const { buffer, ...rendered } = await renderAgreementPDF(args);
+  const cloudinaryMeta = await uploadAgreementPDF(buffer, {
+    agreementReference: args.agreementReference,
+    paymentFrequency: args.lease.paymentFrequency,
+  });
+  return { cloudinary: cloudinaryMeta, ...rendered };
+};
+
 module.exports = {
   generateAgreementPDF,
+  renderAgreementPDF,
+  uploadAgreementPDF,
   // Exported for tests.
   buildPlaceholders,
   applyPlaceholders,

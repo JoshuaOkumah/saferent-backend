@@ -118,8 +118,9 @@ const createPayment = async ({ leaseId, tenantUserId, month, year }) => {
   if (!userAccount?.tenantProfile) {
     throw new ApiError(403, "Tenant profile not found");
   }
+  // Someone else's lease looks the same as one that doesn't exist.
   if (lease.tenant.toString() !== userAccount.tenantProfile.toString()) {
-    throw new ApiError(403, "This lease does not belong to you");
+    throw new ApiError(404, "Lease not found");
   }
 
   if (lease.status !== "Active") {
@@ -194,8 +195,9 @@ const initializeCheckout = async ({ paymentId, tenantUserId }) => {
   if (!userAccount?.tenantProfile) {
     throw new ApiError(403, "Tenant profile not found");
   }
+  // Someone else's payment looks the same as one that doesn't exist.
   if (payment.tenant.toString() !== userAccount.tenantProfile.toString()) {
-    throw new ApiError(403, "This payment does not belong to you");
+    throw new ApiError(404, "Payment not found");
   }
 
   if (payment.status === "paid" || payment.status === "refunded") {

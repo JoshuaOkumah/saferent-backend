@@ -122,6 +122,16 @@ const rentalAgreementSchema = new mongoose.Schema(
       generatedAt: { type: Date, default: null },
     },
 
+    // Whether the current document is uploaded and can be signed.
+    // pending_upload: rendered and hashed, upload not finished yet.
+    // needs_regeneration: the upload failed; the landlord must regenerate
+    // (POST /api/agreements/:leaseId/regenerate) before anyone can sign.
+    documentStatus: {
+      type: String,
+      enum: ["ready", "pending_upload", "needs_regeneration"],
+      default: "ready",
+    },
+
     // Signatures
     tenantSignature: {
       type: signatureSchema,

@@ -14,6 +14,7 @@ const {
   generateLeaseNumber,
   getActiveLeaseForUnit,
   hasOverlappingLease,
+  findLeaseForUser,
 } = require("../services/lease.service");
 
 // ─── POST /api/leases ─────────────────────────────────────────────────────────
@@ -350,10 +351,13 @@ const getLeases = async (req, res) => {
 
 // ─── GET /api/leases/:id ──────────────────────────────────────────────────────
 const getLeaseById = async (req, res) => {
-  const lease = await Lease.findOne({
-    _id: req.params.id,
-    landlord: req.user.id,
-  })
+  // The lease's landlord, or an admin (read-only).
+  const allowed = await findLeaseForUser(req.params.id, req.user, {
+    allowTenant: false,
+  });
+  if (!allowed) throw new ApiError(404, "Lease not found");
+
+  const lease = await Lease.findById(allowed._id)
     .populate("tenant", "firstName lastName email phone profilePhoto")
     .populate("property", "name address city state")
     .populate("unit", "unitNumber unitType rentAmount")
