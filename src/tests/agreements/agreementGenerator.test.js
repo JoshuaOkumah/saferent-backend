@@ -159,7 +159,7 @@ describe("agreement amounts", () => {
   test("monthly: annual rent, its words, then the monthly instalment", () => {
     const xml = text(paragraphs(generate(RENT_XML, { leaseOverrides: { paymentFrequency: "Monthly" } }))[0]);
     expect(xml).toBe(
-      "₦850,000| (Eight Hundred Fifty Thousand Naira Only), payable in equal monthly instalments of |₦70,833.33| per month.",
+      "₦850,000| (Eight Hundred and Fifty Thousand Naira Only), payable in equal monthly instalments of |₦70,833.33| per month.",
     );
   });
 

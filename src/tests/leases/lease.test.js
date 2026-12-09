@@ -540,7 +540,8 @@ describe("Lease Endpoints", () => {
   // ── POST /api/leases/:id/renew ────────────────────────────────────────────────
 
   describe("POST /api/leases/:id/renew", () => {
-    test("201 — renews active lease with new dates", async () => {
+    // Signing and activation: src/tests/leases/renewal.test.js.
+    test("201 — renews active lease with new dates, pending its agreement", async () => {
       const lease = await createActiveLease(
         tenant._id,
         property._id,
@@ -557,11 +558,11 @@ describe("Lease Endpoints", () => {
         token,
       );
       expect(res.status).toBe(201);
-      expect(res.body.data.status).toBe("Active");
+      expect(res.body.data.status).toBe("Pending");
       expect(res.body.data.leaseNumber).not.toBe(lease.leaseNumber);
     });
 
-    test("old lease marked as Renewed after renewal", async () => {
+    test("old lease stays Active until the renewal is signed", async () => {
       const lease = await createActiveLease(
         tenant._id,
         property._id,
@@ -578,8 +579,8 @@ describe("Lease Endpoints", () => {
         token,
       );
       const updatedOld = await Lease.findById(lease._id);
-      expect(updatedOld.status).toBe("Renewed");
-      expect(updatedOld.renewedTo).toBeTruthy();
+      expect(updatedOld.status).toBe("Active");
+      expect(updatedOld.renewedTo).toBeNull();
     });
 
     test("new lease has renewedFrom pointing to old lease", async () => {

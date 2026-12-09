@@ -340,10 +340,12 @@ const getMyTenantDashboard = async (req, res) => {
     .populate("unit", "unitNumber unitType rentAmount serviceCharge")
     .populate("landlord", "name email phone");
 
-  // Full lease history
+  // Full lease history. The landlord is populated here too, so a tenant with
+  // only a pending lease (or renewal) can see who they're signing with.
   const leaseHistory = await Lease.find({ tenant: tenant._id })
     .populate("property", "name address")
     .populate("unit", "unitNumber unitType")
+    .populate("landlord", "name email phone")
     .sort({ createdAt: -1 });
 
   res.status(200).json({
