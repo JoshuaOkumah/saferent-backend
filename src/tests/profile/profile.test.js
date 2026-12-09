@@ -268,4 +268,22 @@ describe("Profile Endpoints", () => {
       expect(res.status).toBe(400);
     });
   });
+
+  // ── PATCH /api/profile/photo ─────────────────────────────────────────────────
+
+  describe("PATCH /api/profile/photo", () => {
+    test("400 — a non-image upload is refused with a clear message, not a 500", async () => {
+      const request = require("supertest");
+      const app = require("../../../src/app");
+      const res = await request(app)
+        .patch("/api/profile/photo")
+        .set("Authorization", `Bearer ${token}`)
+        .attach("photo", Buffer.from("not an image"), {
+          filename: "notes.txt",
+          contentType: "text/plain",
+        });
+      expect(res.status).toBe(400);
+      expect(res.body.message).toBe("Only image files are allowed");
+    });
+  });
 });
