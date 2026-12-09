@@ -132,6 +132,10 @@ const rentalAgreementSchema = new mongoose.Schema(
       default: "ready",
     },
 
+    // The landlord's last "please sign" reminder to the tenant
+    // (POST /api/agreements/:leaseId/remind): at most one per 24 hours.
+    lastReminderAt: { type: Date, default: null },
+
     // Signatures
     tenantSignature: {
       type: signatureSchema,
