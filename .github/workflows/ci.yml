@@ -1,0 +1,42 @@
+name: CI
+
+# The full Jest suite on every push and pull request. The tests start their
+# own in-memory MongoDB replica set (mongodb-memory-server) and mock email,
+# Cloudinary, the PDF generator and payments, so no services or secrets are
+# needed.
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      # mongodb-memory-server downloads a MongoDB binary on first use.
+      - name: Cache MongoDB binary
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/mongodb-binaries
+          key: mongodb-binaries-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Install
+        run: npm ci
+
+      - name: Test
+        run: npm test
