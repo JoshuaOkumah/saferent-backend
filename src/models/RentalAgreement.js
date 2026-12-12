@@ -71,7 +71,7 @@ const agreementVersionSchema = new mongoose.Schema(
     isActive: { type: Boolean, default: true },
     generationTrigger: {
       type: String,
-      enum: ["lease_created", "lease_updated", "manual_regeneration"],
+      enum: ["lease_created", "lease_renewed", "lease_updated", "manual_regeneration"],
       default: "lease_created",
     },
   },
@@ -131,6 +131,10 @@ const rentalAgreementSchema = new mongoose.Schema(
       enum: ["ready", "pending_upload", "needs_regeneration"],
       default: "ready",
     },
+
+    // The landlord's last "please sign" reminder to the tenant
+    // (POST /api/agreements/:leaseId/remind): at most one per 24 hours.
+    lastReminderAt: { type: Date, default: null },
 
     // Signatures
     tenantSignature: {

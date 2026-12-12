@@ -8,9 +8,11 @@ const User = require("../models/User");
 const Property = require("../models/Property");
 const {
   generateAgreementPDF,
+  renderAgreementPDF,
   uploadAgreementPDF,
   getAgreementType,
 } = require("./agreementGenerator.service");
+const { generateLeaseNumber } = require("./lease.service");
 const {
   generateAgreementReference,
   generateSignatureId,
@@ -67,101 +69,6 @@ const assertLandlordBankAccount = async (landlordOrId, session = null) => {
     throw new ApiError(400, BANK_ACCOUNT_REQUIRED);
   }
   return landlord;
-};
-
-/**
- * Create a new agreement for a lease.
- * Called immediately after lease creation.
- */
-const createAgreement = async (leaseId, session = null) => {
-  const opts = session ? { session } : {};
-
-  const lease = await Lease.findById(leaseId).session(session);
-  if (!lease) throw new ApiError(404, "Lease not found");
-
-  const [landlord, tenant, property, unit] = await Promise.all([
-    User.findById(lease.landlord).session(session),
-    Tenant.findById(lease.tenant).session(session),
-    Property.findById(lease.property).session(session),
-    Unit.findById(lease.unit).session(session),
-  ]);
-
-  await assertLandlordBankAccount(landlord, session);
-
-  const agreementReference = await generateAgreementReference(RentalAgreement);
-  const agreementType = getAgreementType(lease.paymentFrequency);
-
-  // Generate the agreement PDF
-  const generated = await generateAgreementPDF({
-    lease,
-    landlord,
-    tenant,
-    property,
-    unit,
-    agreementReference,
-  });
-
-  const versionEntry = {
-    version: 1,
-    documentHash: generated.documentHash,
-    pdfChecksum: generated.pdfChecksum,
-    cloudinary: generated.cloudinary,
-    generatedAt: generated.generatedAt,
-    isActive: true,
-    generationTrigger: "lease_created",
-  };
-
-  const [agreement] = await RentalAgreement.create(
-    [
-      {
-        lease: leaseId,
-        agreementReference,
-        agreementType,
-        currentVersion: 1,
-        versions: [versionEntry],
-        document: {
-          publicId: generated.cloudinary.publicId,
-          secureUrl: generated.cloudinary.secureUrl,
-          documentHash: generated.documentHash,
-          pdfChecksum: generated.pdfChecksum,
-          generatedAt: generated.generatedAt,
-        },
-        status: "Pending",
-      },
-    ],
-    opts,
-  );
-
-  await createAuditEvent(
-    {
-      agreement: agreement._id,
-      agreementReference,
-      event: "AGREEMENT_CREATED",
-      actorRole: "system",
-      agreementVersion: 1,
-      documentHash: generated.documentHash,
-      metadata: { leaseId, agreementType },
-    },
-    session,
-  );
-
-  await createAuditEvent(
-    {
-      agreement: agreement._id,
-      agreementReference,
-      event: "DOCUMENT_GENERATED",
-      actorRole: "system",
-      agreementVersion: 1,
-      documentHash: generated.documentHash,
-      metadata: {
-        cloudinaryPublicId: generated.cloudinary.publicId,
-        bytes: generated.cloudinary.bytes,
-      },
-    },
-    session,
-  );
-
-  return agreement;
 };
 
 /**
@@ -228,6 +135,106 @@ const uploadPendingAgreement = async (agreementId, buffer) => {
   }
 
   return agreement;
+};
+
+/**
+ * Create a Pending lease and its agreement atomically, the way onboarding
+ * does (POST /api/leases and renewals):
+ *   1. Allocate the lease number and agreement reference (atomic counters,
+ *      outside the transaction: a failure later leaves a gap, never a duplicate).
+ *   2. Render the PDF. A LibreOffice or template failure creates nothing.
+ *   3. One transaction: `guard(session)` claims the unit and re-checks what
+ *      must still hold, then the lease, the agreement (hashed, no URL yet,
+ *      documentStatus "pending_upload") and its audit event are written.
+ *   4. Upload the PDF after commit. A failed upload leaves the agreement
+ *      "needs_regeneration" rather than undoing the lease.
+ *
+ * `leaseRecord` holds the lease's fields without number or status.
+ * `trigger` is the version's generationTrigger ("lease_created" or "lease_renewed").
+ * Returns { leaseId, agreement } (the agreement after the upload attempt).
+ */
+const createLeaseWithAgreement = async ({
+  leaseRecord,
+  landlord,
+  tenant,
+  property,
+  unit,
+  trigger = "lease_created",
+  guard = async () => {},
+}) => {
+  const leaseNumber = await generateLeaseNumber();
+  const agreementReference = await generateAgreementReference(RentalAgreement);
+
+  // Ids fixed up front, so a retried transaction re-creates the same records
+  // and the PDF can be rendered before anything is written.
+  const leaseId = new mongoose.Types.ObjectId();
+  const agreementId = new mongoose.Types.ObjectId();
+  const record = { ...leaseRecord, _id: leaseId, leaseNumber, status: "Pending" };
+
+  const rendered = await renderAgreementPDF({
+    lease: new Lease(record),
+    landlord,
+    tenant,
+    property,
+    unit,
+    agreementReference,
+  });
+
+  const session = await mongoose.startSession();
+  try {
+    await session.withTransaction(async () => {
+      await guard(session);
+
+      await Lease.create([record], { session });
+      await RentalAgreement.create(
+        [
+          {
+            _id: agreementId,
+            lease: leaseId,
+            agreementReference,
+            agreementType: rendered.agreementType,
+            currentVersion: 1,
+            versions: [
+              {
+                version: 1,
+                documentHash: rendered.documentHash,
+                pdfChecksum: rendered.pdfChecksum,
+                generatedAt: rendered.generatedAt,
+                isActive: true,
+                generationTrigger: trigger,
+              },
+            ],
+            document: {
+              documentHash: rendered.documentHash,
+              pdfChecksum: rendered.pdfChecksum,
+              generatedAt: rendered.generatedAt,
+            },
+            documentStatus: "pending_upload",
+            status: "Pending",
+          },
+        ],
+        { session },
+      );
+
+      await createAuditEvent(
+        {
+          agreement: agreementId,
+          agreementReference,
+          event: "AGREEMENT_CREATED",
+          actorRole: "system",
+          agreementVersion: 1,
+          documentHash: rendered.documentHash,
+          metadata: { leaseId, agreementType: rendered.agreementType, trigger },
+        },
+        session,
+      );
+    });
+  } finally {
+    await session.endSession();
+  }
+
+  const agreement = await uploadPendingAgreement(agreementId, rendered.buffer);
+  return { leaseId, agreement };
 };
 
 /**
@@ -373,11 +380,15 @@ const processSignature = async ({
   nonce,
 }) => {
   const session = await mongoose.startSession();
+  // Set when the integrity check fails, so the failure can be audited after
+  // the transaction aborts (anything written inside it is rolled back).
+  let integrityFailure = null;
 
   try {
     let result;
 
     await session.withTransaction(async () => {
+      integrityFailure = null;
       // ── Idempotency check ───────────────────────────────────────────────
       const agreementCheck = await RentalAgreement.findOne({ lease: leaseId })
         .select("+signingNonces")
@@ -414,6 +425,13 @@ const processSignature = async ({
         throw new ApiError(500, "No active agreement version found");
 
       if (activeVersion.documentHash !== agreement.document.documentHash) {
+        integrityFailure = {
+          agreement: agreement._id,
+          agreementReference: agreement.agreementReference,
+          agreementVersion: activeVersion.version,
+          expectedHash: activeVersion.documentHash,
+          actualHash: agreement.document.documentHash,
+        };
         throw new ApiError(
           409,
           "Document integrity check failed. The agreement has been modified. Please contact support.",
@@ -508,6 +526,19 @@ const processSignature = async ({
         lease.status = "Active";
         await lease.save({ session });
 
+        // A renewal: the lease it renews stays Active until now, and is
+        // marked Renewed only once both parties have signed the new one.
+        let renewed = null;
+        if (lease.renewedFrom) {
+          renewed = await Lease.findById(lease.renewedFrom).session(session);
+          if (renewed && ["Active", "Expired"].includes(renewed.status)) {
+            renewed.status = "Renewed";
+            renewed.renewedTo = lease._id;
+            await renewed.save({ session });
+          }
+        }
+
+        // Same occupant for a renewal; a new tenant otherwise.
         const unit = await Unit.findById(lease.unit).session(session);
         unit.status = "Occupied";
         unit.tenant = lease.tenant;
@@ -542,19 +573,26 @@ const processSignature = async ({
             event: "LEASE_ACTIVATED",
             actorRole: "system",
             agreementVersion: activeVersion.version,
-            metadata: { leaseId: lease._id.toString() },
+            metadata: {
+              leaseId: lease._id.toString(),
+              ...(renewed && { renewedFrom: renewed._id.toString() }),
+            },
           },
           session,
         );
 
         await logActivity({
           actor: signerUserId,
-          action: "LEASE_CREATED",
+          action: renewed ? "LEASE_RENEWED" : "LEASE_CREATED",
           entity: "Lease",
           entityId: lease._id,
           meta: {
             trigger: "Both parties signed agreement",
             agreementReference: agreement.agreementReference,
+            ...(renewed && {
+              oldLeaseNumber: renewed.leaseNumber,
+              newLeaseNumber: lease.leaseNumber,
+            }),
           },
         });
       }
@@ -584,6 +622,31 @@ const processSignature = async ({
     });
 
     return result;
+  } catch (err) {
+    // The refused signature is evidence too: record who tried, on which
+    // version, and the two hashes that didn't match. Written outside the
+    // aborted transaction so it persists.
+    if (integrityFailure) {
+      await createAuditEvent({
+        agreement: integrityFailure.agreement,
+        agreementReference: integrityFailure.agreementReference,
+        event: "DOCUMENT_INTEGRITY_FAILED",
+        actor: signerUserId,
+        actorRole: signerRole,
+        actorEmail: signerEmail,
+        actorName: signerName,
+        ipAddress,
+        userAgent,
+        agreementVersion: integrityFailure.agreementVersion,
+        documentHash: integrityFailure.actualHash,
+        metadata: {
+          expectedHash: integrityFailure.expectedHash,
+          actualHash: integrityFailure.actualHash,
+          attemptedBy: signerRole,
+        },
+      });
+    }
+    throw err;
   } finally {
     await session.endSession();
   }
@@ -616,7 +679,7 @@ const voidAgreement = async (leaseId, actorId = null, session = null) => {
 
 module.exports = {
   assertLandlordBankAccount,
-  createAgreement,
+  createLeaseWithAgreement,
   uploadPendingAgreement,
   regenerateAgreement,
   verifyAgreementIntegrity,

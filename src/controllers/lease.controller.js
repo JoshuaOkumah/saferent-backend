@@ -4,14 +4,19 @@ const Unit = require("../models/Unit");
 const Property = require("../models/Property");
 const RentalAgreement = require("../models/RentalAgreement");
 const ApiError = require("../utils/ApiError");
+const User = require("../models/User");
 const {
-  createAgreement,
+  createLeaseWithAgreement,
   assertLandlordBankAccount,
 } = require("../services/agreement.service");
+const {
+  sendEmail,
+  agreementToSignEmailHTML,
+  agreementSignUrl,
+} = require("../utils/sendEmail");
 const { voidAgreement } = require("../services/agreement.service");
 const { logActivity } = require("../services/activityLog.service");
 const {
-  generateLeaseNumber,
   getActiveLeaseForUnit,
   hasOverlappingLease,
   findLeaseForUser,
@@ -164,6 +169,11 @@ const {
 //     data: populated,
 //   });
 // };
+// A Pending lease and its agreement, written atomically the way onboarding
+// does (createLeaseWithAgreement): render the PDF first, then one transaction
+// that claims the unit, re-checks it and the tenant, and writes the lease,
+// agreement and audit event; the PDF uploads after commit. A failed upload
+// leaves the agreement needs_regeneration rather than undoing the lease.
 const createLease = async (req, res) => {
   const {
     tenantId,
@@ -184,7 +194,7 @@ const createLease = async (req, res) => {
   } = req.body;
 
   // The agreement needs the landlord's bank account; check before creating anything.
-  await assertLandlordBankAccount(req.user.id);
+  const landlord = await assertLandlordBankAccount(await User.findById(req.user.id));
 
   const tenant = await Tenant.findOne({ _id: tenantId, owner: req.user.id });
   if (!tenant) throw new ApiError(404, "Tenant not found");
@@ -210,12 +220,12 @@ const createLease = async (req, res) => {
   if (unit.isArchived)
     throw new ApiError(400, "Cannot create a lease on an archived unit");
 
-  if (unit.status === "Occupied") {
-    throw new ApiError(
-      400,
-      "This unit is already occupied. Terminate the existing lease first.",
-    );
-  }
+  const OCCUPIED = "This unit is already occupied. Terminate the existing lease first.";
+  const IN_PROGRESS =
+    "A lease is already in progress for this unit. Complete or cancel it first.";
+  const TENANT_BUSY = "This tenant already has an active or pending lease.";
+
+  if (unit.status === "Occupied") throw new ApiError(400, OCCUPIED);
   if (unit.status === "Under Maintenance") {
     throw new ApiError(
       400,
@@ -223,24 +233,10 @@ const createLease = async (req, res) => {
     );
   }
 
-  const existingActiveLease = await getActiveLeaseForUnit(unitId);
-  if (existingActiveLease) {
-    throw new ApiError(
-      400,
-      "A lease is already in progress for this unit. Complete or cancel it first.",
-    );
-  }
+  if (await getActiveLeaseForUnit(unitId)) throw new ApiError(400, IN_PROGRESS);
 
-  const tenantActiveLease = await Lease.findOne({
-    tenant: tenantId,
-    status: { $in: ["Active", "Pending"] },
-  });
-  if (tenantActiveLease) {
-    throw new ApiError(
-      400,
-      "This tenant already has an active or pending lease.",
-    );
-  }
+  const tenantLease = { tenant: tenantId, status: { $in: ["Active", "Pending"] } };
+  if (await Lease.findOne(tenantLease)) throw new ApiError(400, TENANT_BUSY);
 
   const overlap = await hasOverlappingLease(
     unitId,
@@ -254,10 +250,8 @@ const createLease = async (req, res) => {
     );
   }
 
-  const leaseNumber = await generateLeaseNumber();
-
-  const lease = await Lease.create({
-    leaseNumber,
+  // Pending until both parties sign; the unit is not touched until then.
+  const leaseRecord = {
     tenant: tenantId,
     property: propertyId,
     unit: unitId,
@@ -274,36 +268,73 @@ const createLease = async (req, res) => {
     renewalOption: renewalOption ?? true,
     minorRepairsLimit,
     notes: notes || null,
-    status: "Pending", // ← PENDING until both parties sign
-    // Unit is NOT touched here
+  };
+
+  const { leaseId, agreement } = await createLeaseWithAgreement({
+    leaseRecord,
+    landlord,
+    tenant,
+    property,
+    unit,
+    trigger: "lease_created",
+    // Two leases onto one unit (or one tenant) at once: claiming the unit and
+    // the tenant makes the later transaction conflict and retry, and its
+    // re-checks then see the other's lease.
+    guard: async (session) => {
+      const claimed = await Unit.updateOne(
+        {
+          _id: unitId,
+          isArchived: { $ne: true },
+          status: { $nin: ["Occupied", "Under Maintenance"] },
+        },
+        { $currentDate: { updatedAt: true } },
+        { session },
+      );
+      if (claimed.matchedCount === 0) {
+        throw new ApiError(400, "This unit is no longer available");
+      }
+      await Tenant.updateOne(
+        { _id: tenantId },
+        { $currentDate: { updatedAt: true } },
+        { session },
+      );
+      const onUnit = await Lease.findOne({
+        unit: unitId,
+        status: { $in: ["Active", "Pending"] },
+      }).session(session);
+      if (onUnit) throw new ApiError(400, IN_PROGRESS);
+      if (await Lease.findOne(tenantLease).session(session)) {
+        throw new ApiError(400, TENANT_BUSY);
+      }
+    },
   });
 
-  // Create the agreement shell
-  // Create agreement and auto-generate PDF
-
-  await createAgreement(lease._id);
+  const populated = await Lease.findById(leaseId)
+    .populate("tenant", "firstName lastName email phone")
+    .populate("property", "name address")
+    .populate("unit", "unitNumber unitType");
 
   await logActivity({
     actor: req.user.id,
     action: "LEASE_CREATED",
     entity: "Lease",
-    entityId: lease._id,
+    entityId: leaseId,
     meta: {
-      leaseNumber,
+      leaseNumber: populated.leaseNumber,
+      documentStatus: agreement?.documentStatus,
       note: "Lease PENDING — awaiting agreement signatures before activation",
     },
   });
-
-  const populated = await Lease.findById(lease._id)
-    .populate("tenant", "firstName lastName email phone")
-    .populate("property", "name address")
-    .populate("unit", "unitNumber unitType");
 
   res.status(201).json({
     success: true,
     message:
       "Lease created. Agreement must be signed by both parties before the unit is occupied.",
     data: populated,
+    agreement: {
+      agreementReference: agreement?.agreementReference,
+      documentStatus: agreement?.documentStatus,
+    },
   });
 };
 
@@ -464,8 +495,21 @@ const terminateLease = async (req, res) => {
     }
   }
 
-  const { voidAgreement } = require("../services/agreement.service");
   await voidAgreement(lease._id);
+
+  // A renewal still awaiting signatures would otherwise take the unit back
+  // when it's signed. Cancel it with the lease it renews.
+  if (wasActive) {
+    const renewals = await Lease.find({
+      renewedFrom: lease._id,
+      status: { $in: ["Draft", "Pending"] },
+    });
+    for (const renewal of renewals) {
+      renewal.status = "Cancelled";
+      await renewal.save();
+      await voidAgreement(renewal._id);
+    }
+  }
 
   await logActivity({
     actor: req.user.id,
@@ -487,6 +531,12 @@ const terminateLease = async (req, res) => {
 };
 
 // ─── POST /api/leases/:id/renew ───────────────────────────────────────────────
+// A renewal is a new lease with its own agreement, signed by both parties like
+// a first lease. It starts Pending; the lease it renews stays Active and
+// becomes Renewed only when the renewal's agreement is fully signed
+// (processSignature). Same atomic flow as onboarding: render, one transaction,
+// upload after commit. The tenant, who already has an account, is emailed a
+// link to sign.
 const renewLease = async (req, res) => {
   const { startDate, endDate, rentAmount, notes } = req.body;
 
@@ -504,6 +554,19 @@ const renewLease = async (req, res) => {
     );
   }
 
+  const RENEWAL_IN_PROGRESS =
+    "This lease already has a renewal awaiting signatures. Cancel it before starting another.";
+  const pendingRenewal = await Lease.findOne({
+    renewedFrom: oldLease._id,
+    status: { $in: ["Draft", "Pending"] },
+  });
+  if (pendingRenewal) throw new ApiError(400, RENEWAL_IN_PROGRESS);
+
+  // The agreement names the landlord's bank account.
+  const landlord = await assertLandlordBankAccount(
+    await User.findById(req.user.id),
+  );
+
   // Check new dates don't overlap with any other lease on the unit (excluding this one)
   const overlap = await hasOverlappingLease(
     oldLease.unit,
@@ -518,11 +581,14 @@ const renewLease = async (req, res) => {
     );
   }
 
-  const leaseNumber = await generateLeaseNumber();
+  const [tenant, property, unit] = await Promise.all([
+    Tenant.findById(oldLease.tenant),
+    Property.findById(oldLease.property),
+    Unit.findById(oldLease.unit),
+  ]);
 
-  // Create the new lease — inherits most terms from old lease
-  const newLease = await Lease.create({
-    leaseNumber,
+  // The new lease inherits the terms, with the new dates and rent.
+  const leaseRecord = {
     tenant: oldLease.tenant,
     property: oldLease.property,
     unit: oldLease.unit,
@@ -541,34 +607,86 @@ const renewLease = async (req, res) => {
     minorRepairsLimit: oldLease.minorRepairsLimit,
     renewedFrom: oldLease._id,
     notes: notes || null,
-    status: "Active",
-  });
+  };
 
-  // Mark old lease as Renewed and point to new lease
-  oldLease.status = "Renewed";
-  oldLease.renewedTo = newLease._id;
-  await oldLease.save();
-
-  await logActivity({
-    actor: req.user.id,
-    action: "LEASE_RENEWED",
-    entity: "Lease",
-    entityId: newLease._id,
-    meta: {
-      oldLeaseNumber: oldLease.leaseNumber,
-      newLeaseNumber: newLease.leaseNumber,
+  const { leaseId, agreement } = await createLeaseWithAgreement({
+    leaseRecord,
+    landlord,
+    tenant,
+    property,
+    unit,
+    trigger: "lease_renewed",
+    // Two renewals of one lease at once: both write the unit, so one retries
+    // and its re-check then sees the other's renewal.
+    guard: async (session) => {
+      await Unit.updateOne(
+        { _id: oldLease.unit },
+        { $currentDate: { updatedAt: true } },
+        { session },
+      );
+      const current = await Lease.findById(oldLease._id).session(session);
+      if (!current || current.status !== "Active") {
+        throw new ApiError(400, "This lease is no longer active, so it can't be renewed.");
+      }
+      const inProgress = await Lease.findOne({
+        renewedFrom: oldLease._id,
+        status: { $in: ["Draft", "Pending"] },
+      }).session(session);
+      if (inProgress) throw new ApiError(400, RENEWAL_IN_PROGRESS);
     },
   });
 
-  const populated = await Lease.findById(newLease._id)
+  // Ask the tenant to sign, once the document is there to sign. If the upload
+  // failed, the landlord regenerates it and sends a reminder.
+  let emailSent = false;
+  if (agreement?.documentStatus === "ready" && tenant?.email) {
+    try {
+      await sendEmail({
+        to: tenant.email,
+        subject: `Your lease renewal from ${landlord.name} is ready to sign`,
+        html: agreementToSignEmailHTML({
+          tenantFirstName: tenant.firstName,
+          landlordName: landlord.name,
+          propertyName: property.name,
+          unitNumber: unit.unitNumber,
+          signUrl: agreementSignUrl(leaseId),
+          kind: "renewal",
+        }),
+      });
+      emailSent = true;
+    } catch (err) {
+      console.error("[Renewal] Email failed:", err.message);
+    }
+  }
+
+  await logActivity({
+    actor: req.user.id,
+    action: "LEASE_CREATED",
+    entity: "Lease",
+    entityId: leaseId,
+    meta: {
+      renewedFrom: oldLease.leaseNumber,
+      documentStatus: agreement?.documentStatus,
+      emailSent,
+      note: "Renewal PENDING — the current lease stays active until both parties sign",
+    },
+  });
+
+  const populated = await Lease.findById(leaseId)
     .populate("tenant", "firstName lastName email")
     .populate("property", "name address")
     .populate("unit", "unitNumber unitType");
 
   res.status(201).json({
     success: true,
-    message: "Lease renewed successfully",
+    message:
+      "Renewal created. It becomes active once you and the tenant have both signed its agreement.",
     data: populated,
+    agreement: {
+      agreementReference: agreement?.agreementReference,
+      documentStatus: agreement?.documentStatus,
+    },
+    emailSent,
   });
 };
 

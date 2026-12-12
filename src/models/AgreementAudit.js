@@ -38,6 +38,7 @@ const agreementAuditSchema = new mongoose.Schema(
         "SIGNATURE_VERIFICATION_FAILED",
         "DOCUMENT_INTEGRITY_FAILED",
         "AGREEMENT_VOIDED",
+        "REMINDER_SENT",
       ],
     },
     actor: {

@@ -1,6 +1,9 @@
 /**
- * Converts a number to Nigerian Naira words.
- * e.g. 500000 → "Five Hundred Thousand"
+ * Converts a number to Nigerian Naira words, in the usual Nigerian legal
+ * (British) form: "and" after a hundred, and before a last part under a
+ * hundred that follows a larger one.
+ * e.g. 850000 → "Eight Hundred and Fifty Thousand"
+ *      1000050 → "One Million and Fifty"
  */
 const ones = [
   "",
@@ -45,7 +48,7 @@ const convertChunk = (n) => {
   return (
     ones[Math.floor(n / 100)] +
     " Hundred" +
-    (n % 100 ? " " + convertChunk(n % 100) : "")
+    (n % 100 ? " and " + convertChunk(n % 100) : "")
   );
 };
 
@@ -62,11 +65,16 @@ const numberToWords = (num) => {
   if (billion) result += convertChunk(billion) + " Billion ";
   if (million) result += convertChunk(million) + " Million ";
   if (thousand) result += convertChunk(thousand) + " Thousand ";
-  if (remainder) result += convertChunk(remainder);
+  // "One Thousand and Fifty": a last part under a hundred after a larger one.
+  if (remainder) result += (result && remainder < 100 ? "and " : "") + convertChunk(remainder);
 
   return result.trim();
 };
 
+/**
+ * An amount as the agreement prints it, and as the lease API exposes it:
+ * 850000 → "Eight Hundred and Fifty Thousand Naira Only".
+ */
 const toNairaWords = (amount) => {
   const naira = Math.floor(amount);
   const kobo = Math.round((amount - naira) * 100);

@@ -3,6 +3,8 @@ const AgreementAudit = require("../models/AgreementAudit");
 const Lease = require("../models/Lease");
 const Tenant = require("../models/Tenant");
 const User = require("../models/User");
+const Property = require("../models/Property");
+const Unit = require("../models/Unit");
 const ApiError = require("../utils/ApiError");
 const {
   processSignature,
@@ -12,6 +14,11 @@ const {
 } = require("../services/agreement.service");
 const { createAuditEvent } = require("../services/auditTrail.service");
 const { findLeaseForUser } = require("../services/lease.service");
+const {
+  sendEmail,
+  agreementToSignEmailHTML,
+  agreementSignUrl,
+} = require("../utils/sendEmail");
 
 // ─── GET /api/agreements/:leaseId ─────────────────────────────────────────────
 const getAgreement = async (req, res) => {
@@ -356,7 +363,135 @@ const regenerate = async (req, res) => {
   });
 };
 
+// ─── POST /api/agreements/:leaseId/remind ─────────────────────────────────────
+// Emails the tenant a link to sign. The lease's own landlord only, while the
+// tenant's signature is outstanding, at most once per 24 hours per agreement.
+const REMINDER_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
+const formatLagos = (date) =>
+  date.toLocaleString("en-GB", {
+    timeZone: "Africa/Lagos",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
+const remind = async (req, res) => {
+  const lease = await findLeaseForUser(req.params.leaseId, req.user, {
+    allowAdmin: false,
+    allowTenant: false,
+  });
+  if (!lease) throw new ApiError(404, "Lease not found");
+  if (!["Draft", "Pending"].includes(lease.status)) {
+    throw new ApiError(400, "Only an agreement awaiting signatures needs a reminder");
+  }
+
+  const agreement = await RentalAgreement.findOne({ lease: lease._id });
+  if (!agreement) throw new ApiError(404, "Agreement not found");
+  if (agreement.status === "Void") {
+    throw new ApiError(400, "This agreement is void, so there's nothing to sign");
+  }
+  if (agreement.tenantSignature?.signedAt) {
+    throw new ApiError(400, "The tenant has already signed this agreement");
+  }
+  if (!agreement.document?.secureUrl) {
+    throw new ApiError(
+      400,
+      "The agreement document isn't available yet. Regenerate it before sending a reminder.",
+    );
+  }
+
+  const tenant = await Tenant.findById(lease.tenant);
+  const account = tenant?.userAccount ? await User.findById(tenant.userAccount) : null;
+  if (!tenant || !account || account.accountStatus !== "Active") {
+    throw new ApiError(
+      400,
+      "The tenant hasn't activated their account yet. Resend their invitation instead.",
+    );
+  }
+
+  // Claim the slot atomically, so two clicks at once send one email.
+  const now = new Date();
+  const previous = agreement.lastReminderAt;
+  const claimed = await RentalAgreement.findOneAndUpdate(
+    {
+      _id: agreement._id,
+      $or: [
+        { lastReminderAt: null },
+        { lastReminderAt: { $lte: new Date(now.getTime() - REMINDER_INTERVAL_MS) } },
+      ],
+    },
+    { $set: { lastReminderAt: now } },
+    { new: true },
+  );
+  if (!claimed) {
+    const latest = await RentalAgreement.findById(agreement._id).select("lastReminderAt");
+    const next = new Date(latest.lastReminderAt.getTime() + REMINDER_INTERVAL_MS);
+    res.set("Retry-After", String(Math.max(1, Math.ceil((next - now) / 1000))));
+    throw new ApiError(
+      429,
+      `A reminder was already sent in the last 24 hours. You can send another after ${formatLagos(next)}.`,
+    );
+  }
+
+  const [landlord, property, unit] = await Promise.all([
+    User.findById(lease.landlord).select("name"),
+    Property.findById(lease.property).select("name"),
+    Unit.findById(lease.unit).select("unitNumber"),
+  ]);
+
+  try {
+    await sendEmail({
+      to: account.email,
+      subject: `${landlord.name} is waiting for your signature`,
+      html: agreementToSignEmailHTML({
+        tenantFirstName: tenant.firstName,
+        landlordName: landlord.name,
+        propertyName: property?.name ?? "",
+        unitNumber: unit?.unitNumber ?? "",
+        signUrl: agreementSignUrl(lease._id),
+        kind: "reminder",
+      }),
+    });
+  } catch (err) {
+    // Not sent, so it doesn't count: give the slot back.
+    await RentalAgreement.updateOne(
+      { _id: agreement._id, lastReminderAt: now },
+      { $set: { lastReminderAt: previous ?? null } },
+    );
+    console.error("[Agreement] Reminder email failed:", err.message);
+    throw new ApiError(502, "The reminder couldn't be sent. Try again in a few minutes.");
+  }
+
+  await createAuditEvent({
+    agreement: agreement._id,
+    agreementReference: agreement.agreementReference,
+    event: "REMINDER_SENT",
+    actor: req.user.id,
+    actorRole: "landlord",
+    actorEmail: req.user.email ?? null,
+    actorName: landlord.name,
+    ipAddress: req.ip,
+    userAgent: req.headers["user-agent"],
+    agreementVersion: agreement.currentVersion,
+    metadata: { to: account.email },
+  });
+
+  res.status(200).json({
+    success: true,
+    message: `Reminder sent to ${account.email}`,
+    data: {
+      sentTo: account.email,
+      sentAt: now,
+      nextReminderAt: new Date(now.getTime() + REMINDER_INTERVAL_MS),
+    },
+  });
+};
+
 module.exports = {
+  remind,
   regenerate,
   getAgreement,
   getSigningStatus,
