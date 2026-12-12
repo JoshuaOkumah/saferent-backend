@@ -35,6 +35,7 @@
   },
   "homepage": "https://github.com/JoshuaOkumah/saferent-backend#readme",
   "dependencies": {
+    "adm-zip": "^0.5.18",
     "bcryptjs": "^3.0.3",
     "cloudinary": "^1.41.3",
     "cors": "^2.8.6",
