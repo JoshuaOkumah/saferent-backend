@@ -2,7 +2,8 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const os = require("os");
-const { execSync } = require("child_process");
+const { execFileSync } = require("child_process");
+const AdmZip = require("adm-zip");
 const cloudinary = require("../config/cloudinary");
 const { numberToWords, toNairaWords } = require("../utils/numberToWords");
 const { instalmentAmount } = require("../utils/rent");
@@ -441,13 +442,46 @@ const applySequentialBlanks = (xml, placeholders) => {
 };
 
 /**
+ * A copy of a .docx (as a Buffer) with its placeholders filled in
+ * word/document.xml. Everything else in the archive is left as it was.
+ */
+const fillDocx = (templateBuffer, placeholders) => {
+  const zip = new AdmZip(templateBuffer, { noSort: true });
+  const entry = zip.getEntry("word/document.xml");
+  if (!entry) throw new Error("Agreement template has no word/document.xml");
+  const xml = applyPlaceholders(entry.getData().toString("utf8"), placeholders);
+  zip.updateFile(entry, Buffer.from(xml, "utf8"));
+  return zip.toBuffer();
+};
+
+// Where LibreOffice installs on Windows, which puts no command on the PATH.
+const WINDOWS_SOFFICE = [
+  "C:\\Program Files\\LibreOffice\\program\\soffice.exe",
+  "C:\\Program Files (x86)\\LibreOffice\\program\\soffice.exe",
+];
+
+/**
+ * The LibreOffice executable: LIBREOFFICE_PATH if set, else a standard
+ * Windows install, else `libreoffice` from the PATH (Linux, macOS, Docker).
+ */
+const libreOfficeCommand = ({
+  env = process.env,
+  platform = process.platform,
+  exists = fs.existsSync,
+} = {}) => {
+  if (env.LIBREOFFICE_PATH) return env.LIBREOFFICE_PATH;
+  if (platform === "win32") {
+    const found = WINDOWS_SOFFICE.find((p) => exists(p));
+    if (found) return found;
+  }
+  return "libreoffice";
+};
+
+/**
  * Render the agreement PDF locally, without uploading it:
- * 1. Read template
- * 2. Unzip docx
- * 3. Apply placeholders to XML
- * 4. Repack docx
- * 5. Convert to PDF via LibreOffice
- * 6. Hash PDF
+ * 1. Fill the template's word/document.xml in memory (fillDocx)
+ * 2. Convert the filled .docx to PDF via LibreOffice (libreOfficeCommand)
+ * 3. Hash the PDF
  * Returns { buffer, documentHash, pdfChecksum, generatedAt, agreementType }.
  * Onboarding renders before its transaction and uploads after it commits.
  */
@@ -462,20 +496,9 @@ const renderAgreementPDF = async ({
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "rentsafe-"));
 
   try {
-    // ── 1. Select and copy template ───────────────────────────────────────
-    const templatePath = selectTemplate(lease.paymentFrequency);
-    const docxPath = path.join(tmpDir, "agreement.docx");
-    fs.copyFileSync(templatePath, docxPath);
-
-    // ── 2. Unzip docx ─────────────────────────────────────────────────────
-    const xmlDir = path.join(tmpDir, "xml");
-    fs.mkdirSync(xmlDir);
-    execSync(`unzip -o "${docxPath}" -d "${xmlDir}"`, { stdio: "pipe" });
-
-    // ── 3. Read and modify document.xml ───────────────────────────────────
-    const documentXmlPath = path.join(xmlDir, "word", "document.xml");
-    let xml = fs.readFileSync(documentXmlPath, "utf8");
-
+    // ── 1. Fill the template's document.xml, in memory ────────────────────
+    // No unzip/zip commands: Windows has neither. Every other part of the
+    // .docx is kept byte for byte.
     const placeholders = buildPlaceholders({
       lease,
       landlord,
@@ -484,20 +507,16 @@ const renderAgreementPDF = async ({
       unit,
       agreementReference,
     });
-
-    xml = applyPlaceholders(xml, placeholders);
-    fs.writeFileSync(documentXmlPath, xml, "utf8");
-
-    // ── 4. Repack docx ────────────────────────────────────────────────────
     const filledDocxPath = path.join(tmpDir, "filled.docx");
-    fs.copyFileSync(docxPath, filledDocxPath);
-    execSync(`cd "${xmlDir}" && zip -r "${filledDocxPath}" .`, {
-      stdio: "pipe",
-    });
+    fs.writeFileSync(
+      filledDocxPath,
+      fillDocx(fs.readFileSync(selectTemplate(lease.paymentFrequency)), placeholders),
+    );
 
-    // ── 5. Convert to PDF via LibreOffice ─────────────────────────────────
-    execSync(
-      `libreoffice --headless --convert-to pdf --outdir "${tmpDir}" "${filledDocxPath}"`,
+    // ── 2. Convert to PDF via LibreOffice ─────────────────────────────────
+    execFileSync(
+      libreOfficeCommand(),
+      ["--headless", "--convert-to", "pdf", "--outdir", tmpDir, filledDocxPath],
       { stdio: "pipe", timeout: 30000 },
     );
 
@@ -508,7 +527,7 @@ const renderAgreementPDF = async ({
       );
     }
 
-    // ── 6. Hash the PDF ───────────────────────────────────────────────────
+    // ── 3. Hash the PDF ───────────────────────────────────────────────────
     const buffer = fs.readFileSync(pdfPath);
     const documentHash = sha256(buffer);
     const pdfChecksum = crypto.createHash("md5").update(buffer).digest("hex");
@@ -521,7 +540,7 @@ const renderAgreementPDF = async ({
       agreementType: getAgreementType(lease.paymentFrequency),
     };
   } finally {
-    // ── 7. Always clean up temp files ─────────────────────────────────────
+    // ── 4. Always clean up temp files ─────────────────────────────────────
     try {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     } catch {
@@ -585,6 +604,8 @@ module.exports = {
   uploadAgreementPDF,
   // Exported for tests.
   buildPlaceholders,
+  fillDocx,
+  libreOfficeCommand,
   applyPlaceholders,
   getAgreementType,
   selectTemplate,
