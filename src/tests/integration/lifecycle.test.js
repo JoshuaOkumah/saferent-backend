@@ -78,8 +78,8 @@ describe("Integration: Complete RentSafe Lifecycle", () => {
     unit = unitRes.body.data;
     expect(unit.status).toBe("Vacant");
 
-    // Step 5 — onboarding is refused until the landlord saves a bank account,
-    // which the tenancy agreement names as the account rent is paid into
+    // Step 5 — onboarding is refused until the landlord has a verified payout
+    // account, which rent is paid into
     const blockedRes = await api.post(
       "/api/tenants/onboard",
       {
@@ -97,14 +97,12 @@ describe("Integration: Complete RentSafe Lifecycle", () => {
       landlordToken,
     );
     expect(blockedRes.status).toBe(400);
-    expect(blockedRes.body.message).toMatch(/add your bank account/i);
+    expect(blockedRes.body.message).toBe("Set up your payout account in Settings first. Rent is paid into it.");
 
-    const bankRes = await api.patch(
-      "/api/profile/bank-account",
-      { bankName: "Zenith Bank", accountNumber: "2012345678", accountName: "Integration Landlord" },
-      landlordToken,
-    );
-    expect(bankRes.status).toBe(200);
+    // The Bachs setup flow is covered in tests/payments; here the account is
+    // stored as it ends up once the landlord confirms the bank's name.
+    const { createPayoutAccount } = require("../helpers/auth");
+    await createPayoutAccount(landlord._id, { accountName: "INTEGRATION LANDLORD" });
 
     // Step 6 — onboard tenant
     const onboardRes = await api.post(

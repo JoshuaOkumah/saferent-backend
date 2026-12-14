@@ -21,12 +21,13 @@ process.env.CLOUDINARY_API_SECRET = "test-api-secret";
 // Paystack — mocked in tests
 process.env.PAYSTACK_SECRET_KEY = "sk_test_mock_key";
 
-// Bachs.io — outbound HTTP is mocked in tests; base URL points at the
-// documented sandbox (https://docs.bachs.io/api-reference/api-standards)
+// Bachs — every call to Bachs is mocked in tests (helpers/mocks.js). Sandbox
+// only; the provider derives the base URL from BACHS_ENV.
+process.env.BACHS_ENV = "sandbox";
 process.env.BACHS_SECRET_KEY = "sk_sandbox_test_key";
-process.env.BACHS_PUBLIC_KEY = "pk_test_unused";
-process.env.BACHS_WEBHOOK_SECRET = "test_webhook_secret";
-process.env.BACHS_BASE_URL = "https://sandbox-api.bachs.io";
+process.env.BACHS_WEBHOOK_SECRET = "whsec_test_secret";
+process.env.PAYMENTS_CARDS_ENABLED = "false";
+delete process.env.PAYMENTS_RETURN_URL;
 
 // Google OAuth — mocked in tests
 process.env.GOOGLE_CLIENT_ID = "test-google-client-id";

@@ -96,31 +96,33 @@ jest.mock("google-auth-library", () => ({
   })),
 }));
 
-// ─── Mock Bachs service ────────────────────────────────────────────────────────
-// Partial mock: the wire-format helpers (toBachsAmount, mapChargeStatus,
-// amountsEqual) and the real signature verifier stay intact so tests exercise
-// production logic; only the outbound HTTP calls are stubbed.
-jest.mock("../../../src/services/bachsService", () => {
-  const actual = jest.requireActual("../../../src/services/bachsService");
-  return {
-    ...actual,
-    createCheckoutSession: jest.fn().mockResolvedValue({
-      checkoutId: "chk_mock_123",
-      checkoutUrl: "https://checkout.bachs.io/c/mock123",
-      expiresAt: new Date(Date.now() + 60 * 60 * 1000),
-      status: "open",
-      raw: {},
-    }),
-    getCheckoutSession: jest.fn().mockResolvedValue({ status: "open" }),
-    getCharge: jest.fn().mockResolvedValue({
-      charge_id: "ch_mock_123",
-      status: "succeeded",
-      amount: "500000.00",
-      currency: "NGN",
-      metadata: {},
-    }),
-    verifyWebhookSignature: jest.fn().mockReturnValue({ ok: true }),
-  };
+// ─── Mock the Bachs provider ─────────────────────────────────────────────────
+// Only the calls that reach Bachs are stubbed. The signature check, the
+// account responsibilities and BachsError stay real, so tests exercise them.
+// tests/payments replace these defaults with a stateful fake Bachs.
+jest.mock("../../../src/payments/providers/bachs.provider", () => {
+  const actual = jest.requireActual("../../../src/payments/providers/bachs.provider");
+  const network = [
+    "createLandlordAccount",
+    "createPayoutSetupLink",
+    "getAccount",
+    "getPayoutDestination",
+    "setDefaultPayoutDestination",
+    "setPayoutSchedule",
+    "createCheckout",
+    "getCheckout",
+    "getCharge",
+    "refund",
+    "recoverShare",
+    "listPayouts",
+  ];
+  const mocked = { ...actual };
+  for (const name of network) {
+    mocked[name] = jest.fn(async () => {
+      throw new Error(`Bachs call ${name} isn't stubbed in this test`);
+    });
+  }
+  return mocked;
 });
 
 module.exports = {};

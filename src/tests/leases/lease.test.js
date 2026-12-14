@@ -59,15 +59,30 @@ describe("Lease Endpoints", () => {
       expect(res.body.data.leaseNumber).toMatch(/^LS-\d{4}-\d{4}$/);
     });
 
-    test("400 — refused without a saved bank account", async () => {
-      await require("../../../src/models/User").updateOne(
-        { _id: landlord._id },
-        { $set: { bankAccount: null } },
-      );
+    test("400 — refused without a verified payout account", async () => {
+      const PayoutAccount = require("../../../src/models/PayoutAccount");
+      await PayoutAccount.deleteOne({ landlord: landlord._id });
       const res = await api.post("/api/leases", leasePayload(), token);
       expect(res.status).toBe(400);
-      expect(res.body.message).toMatch(/add your bank account in your profile first/i);
+      expect(res.body.message).toBe("Set up your payout account in Settings first. Rent is paid into it.");
       expect(await Lease.countDocuments({ unit: unit._id })).toBe(0);
+    });
+
+    test.each(["pending", "awaiting_confirmation", "name_mismatch", "disabled"])(
+      "400 — refused while the payout account is %s",
+      async (status) => {
+        const PayoutAccount = require("../../../src/models/PayoutAccount");
+        await PayoutAccount.updateOne({ landlord: landlord._id }, { $set: { status } });
+        const res = await api.post("/api/leases", leasePayload(), token);
+        expect(res.status).toBe(400);
+        expect(res.body.message).toBe("Set up your payout account in Settings first. Rent is paid into it.");
+      },
+    );
+
+    test("the old profile bank account is no longer needed", async () => {
+      await require("../../../src/models/User").updateOne({ _id: landlord._id }, { $set: { bankAccount: null } });
+      const res = await api.post("/api/leases", leasePayload(), token);
+      expect(res.status).toBe(201);
     });
 
     test("400 — Quarterly is not a payment frequency", async () => {

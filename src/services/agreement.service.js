@@ -22,6 +22,10 @@ const {
 const { createAuditEvent } = require("./auditTrail.service");
 const { logActivity } = require("./activityLog.service");
 const ApiError = require("../utils/ApiError");
+const {
+  assertPayoutVerified,
+  PAYOUT_ACCOUNT_REQUIRED,
+} = require("../payments/payout.service");
 
 /**
  * Parse device info from user agent string.
@@ -51,23 +55,18 @@ const parseUserAgent = (userAgent = "") => {
   return { browser, operatingSystem, deviceType };
 };
 
-const BANK_ACCOUNT_REQUIRED =
-  "Add your bank account in your profile first. The tenancy agreement names the account your tenant pays rent into.";
-
 /**
- * A landlord can only issue a tenancy agreement once their bank account is
- * saved: the agreement names it as the account rent is paid into, and must
- * never go out with that blank. Takes the landlord document or their id.
+ * Rent is paid through RentSafe into the landlord's verified payout account,
+ * so no lease, renewal, onboarding or agreement may go ahead without one.
+ * Takes the landlord document or their id; returns the landlord.
  */
-const assertLandlordBankAccount = async (landlordOrId, session = null) => {
+const assertLandlordPayoutAccount = async (landlordOrId, session = null) => {
   const landlord =
     landlordOrId instanceof User
       ? landlordOrId
-      : await User.findById(landlordOrId).select("bankAccount").session(session);
-  const account = landlord && landlord.bankAccount;
-  if (!account || !account.bankName || !account.accountNumber || !account.accountName) {
-    throw new ApiError(400, BANK_ACCOUNT_REQUIRED);
-  }
+      : await User.findById(landlordOrId).session(session);
+  if (!landlord) throw new ApiError(400, PAYOUT_ACCOUNT_REQUIRED);
+  await assertPayoutVerified(landlord._id, session);
   return landlord;
 };
 
@@ -264,7 +263,7 @@ const regenerateAgreement = async (
     Unit.findById(lease.unit),
   ]);
 
-  await assertLandlordBankAccount(landlord);
+  await assertLandlordPayoutAccount(landlord);
 
   // Archive all current active versions
   agreement.versions.forEach((v) => {
@@ -678,7 +677,7 @@ const voidAgreement = async (leaseId, actorId = null, session = null) => {
 };
 
 module.exports = {
-  assertLandlordBankAccount,
+  assertLandlordPayoutAccount,
   createLeaseWithAgreement,
   uploadPendingAgreement,
   regenerateAgreement,

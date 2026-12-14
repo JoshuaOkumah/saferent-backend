@@ -1,670 +1,248 @@
-/**
- * Webhook tests against the REAL signature verification and the REAL state
- * machine. Only the outbound charge lookup (GET /v1/payments/charges/…) is
- * stubbed, and its result is varied per test to exercise verification.
- */
-const crypto = require("crypto");
-const request = require("supertest");
+require("../helpers/mocks");
+const { api } = require("../helpers/request");
+const app = require("../../../src/app");
+const transporter = require("../../../src/config/email");
+const Lease = require("../../../src/models/Lease");
+const User = require("../../../src/models/User");
+const Payment = require("../../../src/models/Payment");
+const PaymentAudit = require("../../../src/models/PaymentAudit");
+const WebhookEvent = require("../../../src/models/WebhookEvent");
+const Payout = require("../../../src/models/Payout");
+const LandlordDebt = require("../../../src/models/LandlordDebt");
+const provider = require("../../../src/payments/providers/bachs.provider");
+const { createFullStack } = require("../factories");
+const { createFakeBachs, deliver, sign, event, checkoutCompleted, transferCreated } = require("../helpers/fakeBachs");
 
-jest.mock("../../../src/services/bachsService", () => {
-  const actual = jest.requireActual("../../../src/services/bachsService");
-  return {
-    ...actual,
-    getCharge: jest.fn(),
-  };
+let stack;
+let bachs;
+let payment;
+
+const reload = () => Payment.findById(payment._id);
+const sentTo = (to) => transporter.sendMail.mock.calls.filter(([m]) => m.to === to).map(([m]) => m.subject);
+
+beforeEach(async () => {
+  bachs = createFakeBachs();
+  stack = await createFullStack();
+  await User.create({ name: "Ops Admin", email: "admin@rentsafe.test", phone: "08000000009", password: "Admin@Test1", role: "admin", isVerified: true, accountStatus: "Active" });
+  await Lease.updateOne(
+    { _id: stack.lease._id },
+    { $set: { status: "Active", rentAmount: 850000, paymentFrequency: "Monthly", rentDueDay: 1, startDate: new Date("2027-01-01"), endDate: new Date("2027-12-31") } },
+  );
+  const res = await api.post("/api/payments/checkout", { leaseId: stack.lease._id, period: "2027-01-01" }, stack.tenantToken);
+  payment = await Payment.findById(res.body.data._id);
 });
 
-const bachsService = require("../../../src/services/bachsService");
-const app = require("../../../src/app");
-const { setupTestDB } = require("../helpers/db");
-const { createFullStack, createPayment } = require("../factories");
-const Payment = require("../../../src/models/Payment");
-const Lease = require("../../../src/models/Lease");
-const ActivityLog = require("../../../src/models/ActivityLog");
-
-setupTestDB();
-
-const SECRET = process.env.BACHS_WEBHOOK_SECRET || "test_webhook_secret";
-const FIVE_MINUTES = 300;
-
-const sendSigned = (event, { timestamp, v2 = false, signature } = {}) => {
-  // Send the raw JSON as a STRING: supertest JSON-serialises Buffer payloads
-  // ({"type":"Buffer",...}), which would change the bytes we just signed.
-  const rawBody = JSON.stringify(event);
-  const ts = timestamp !== undefined ? timestamp : Math.floor(Date.now() / 1000);
-  const sig =
-    signature ||
-    crypto.createHmac("sha256", SECRET).update(`${ts}.`).update(rawBody).digest("hex");
-
-  const req = request(app)
-    .post("/api/webhooks/bachs")
-    .set("Content-Type", "application/json");
-
-  if (v2) {
-    req.set("x-bachs-signature-v2", `t=${ts},v1=${sig}`);
-  } else {
-    req.set("x-bachs-timestamp", String(ts));
-    req.set("x-bachs-signature", sig);
-  }
-
-  return req.send(rawBody);
-};
-
-describe("POST /api/webhooks/bachs", () => {
-  let stack, payment, eventId;
-
-  const baseEvent = (type, dataOverrides = {}, idOverrides = {}) => ({
-    id: idOverrides.id || `evt_${crypto.randomBytes(8).toString("hex")}`,
-    type,
-    created_at: new Date().toISOString(),
-    organization_id: "acct_test",
-    data: {
-      charge_id: "ch_test_123",
-      checkout_id: payment.checkoutId,
-      reference: payment.transactionReference,
-      status: "SUCCEEDED",
-      amount: "500000.00",
-      currency: "NGN",
-      metadata: { paymentId: payment._id.toString() },
-      ...dataOverrides,
-    },
+describe("signature and replay", () => {
+  test("a valid, signed checkout.completed marks the payment paid", async () => {
+    const charge = bachs.pay(payment.bachsCheckoutId);
+    const res = await deliver(app, checkoutCompleted(payment, charge.chargeId));
+    expect(res.status).toBe(200);
+    const paid = await reload();
+    expect(paid.status).toBe("paid");
+    expect(paid.bachsChargeId).toBe(charge.chargeId);
+    expect(paid.amounts.bachsFee).toBe(7100); // recorded from the charge
+    expect(paid.method).toBe("bank_transfer");
+    expect(provider.getCharge).toHaveBeenCalledWith(charge.chargeId); // re-fetched, not trusted
+    expect(await PaymentAudit.countDocuments({ payment: payment._id, event: "PAYMENT_PAID" })).toBe(1);
   });
 
-  beforeEach(async () => {
-    process.env.BACHS_WEBHOOK_SECRET = SECRET;
-    stack = await createFullStack();
-    await Lease.findByIdAndUpdate(stack.lease._id, { status: "Active" });
-    payment = await createPayment(
-      stack.lease._id,
-      stack.tenant._id,
-      stack.landlord._id,
-      stack.unit._id,
-      {
-        status: "processing",
-        checkoutId: "chk_test_1",
-        checkoutUrl: "https://checkout.bachs.io/c/test1",
-        checkoutExpiresAt: new Date(Date.now() + 60 * 60 * 1000),
-      },
-    );
-    eventId = `evt_${crypto.randomBytes(8).toString("hex")}`;
-
-    // Default: provider confirms the charge exactly as we expected it.
-    bachsService.getCharge.mockReset();
-    bachsService.getCharge.mockResolvedValue({
-      charge_id: "ch_test_123",
-      amount: "500000.00",
-      currency: "NGN",
-      status: "succeeded",
-      metadata: { paymentId: payment._id.toString() },
-    });
+  test("401 — unsigned", async () => {
+    const charge = bachs.pay(payment.bachsCheckoutId);
+    const res = await deliver(app, checkoutCompleted(payment, charge.chargeId), { signature: null });
+    expect(res.status).toBe(401);
+    expect((await reload()).status).toBe("pending");
+    expect(await WebhookEvent.countDocuments()).toBe(0);
   });
 
-  // ── Signature verification & replay protection ──────────────────────────
-
-  describe("signature verification", () => {
-    test("200 — valid V1 signature (HMAC-SHA256 over {ts}.{raw_body})", async () => {
-      const res = await sendSigned(
-        baseEvent("collection.succeeded", {}, { id: eventId }),
-      );
-      expect(res.status).toBe(200);
-      const updated = await Payment.findById(payment._id);
-      expect(updated.status).toBe("paid");
-    });
-
-    test("200 — valid V2 signature (t=…,v1=…)", async () => {
-      const res = await sendSigned(
-        baseEvent("collection.succeeded", {}, { id: eventId }),
-        { v2: true },
-      );
-      expect(res.status).toBe(200);
-      const updated = await Payment.findById(payment._id);
-      expect(updated.status).toBe("paid");
-    });
-
-    test("401 — invalid signature rejected", async () => {
-      const res = await sendSigned(baseEvent("collection.succeeded"), {
-        signature: "0".repeat(64),
-      });
-      expect(res.status).toBe(401);
-      const updated = await Payment.findById(payment._id);
-      expect(updated.status).toBe("processing");
-      expect(bachsService.getCharge).not.toHaveBeenCalled();
-    });
-
-    test("401 — missing signature headers rejected", async () => {
-      const rawBody = JSON.stringify(baseEvent("collection.succeeded"));
-      const res = await request(app)
-        .post("/api/webhooks/bachs")
-        .set("Content-Type", "application/json")
-        .send(rawBody);
-      expect(res.status).toBe(401);
-    });
-
-    test("401 — replay outside the 300s window rejected", async () => {
-      const stale = Math.floor(Date.now() / 1000) - (FIVE_MINUTES + 60);
-      const res = await sendSigned(baseEvent("collection.succeeded"), {
-        timestamp: stale,
-      });
-      expect(res.status).toBe(401);
-      const updated = await Payment.findById(payment._id);
-      expect(updated.status).toBe("processing");
-    });
-
-    test("401 — tampered payload invalidates the signature", async () => {
-      const event = baseEvent("collection.succeeded");
-      const rawBody = JSON.stringify(event);
-      const ts = Math.floor(Date.now() / 1000);
-      const sig = crypto
-        .createHmac("sha256", SECRET)
-        .update(`${ts}.`)
-        .update(rawBody)
-        .digest("hex");
-
-      const tampered = JSON.parse(JSON.stringify(event));
-      tampered.data.amount = "1.00";
-
-      const res = await request(app)
-        .post("/api/webhooks/bachs")
-        .set("Content-Type", "application/json")
-        .set("x-bachs-timestamp", String(ts))
-        .set("x-bachs-signature", sig)
-        .send(JSON.stringify(tampered));
-
-      expect(res.status).toBe(401);
-    });
-
-    test("400 — correctly signed but unparseable payload", async () => {
-      const rawBody = "{not json";
-      const ts = Math.floor(Date.now() / 1000);
-      const sig = crypto
-        .createHmac("sha256", SECRET)
-        .update(`${ts}.`)
-        .update(rawBody)
-        .digest("hex");
-
-      const res = await request(app)
-        .post("/api/webhooks/bachs")
-        .set("Content-Type", "application/json")
-        .set("x-bachs-timestamp", String(ts))
-        .set("x-bachs-signature", sig)
-        .send(rawBody);
-
-      expect(res.status).toBe(400);
-    });
+  test("401 — bad signature", async () => {
+    const evt = checkoutCompleted(payment, bachs.pay(payment.bachsCheckoutId).chargeId);
+    const res = await deliver(app, evt, { signature: sign(JSON.stringify(evt), { secret: "not-the-secret" }) });
+    expect(res.status).toBe(401);
+    expect((await reload()).status).toBe("pending");
   });
 
-  // ── Successful payment ───────────────────────────────────────────────────
-
-  describe("collection.succeeded", () => {
-    test("200 — verified success marks payment as paid", async () => {
-      const res = await sendSigned(
-        baseEvent("collection.succeeded", {}, { id: eventId }),
-      );
-      expect(res.status).toBe(200);
-
-      const updated = await Payment.findById(payment._id).select(
-        "+processedWebhookEventIds",
-      );
-      expect(updated.status).toBe("paid");
-      expect(updated.paidAt).toBeTruthy();
-      expect(updated.bachsTransactionId).toBe("ch_test_123");
-      expect(updated.processedWebhookEventIds).toContain(eventId);
-    });
-
-    test("charge was verified against the Bachs API", async () => {
-      await sendSigned(baseEvent("collection.succeeded", {}, { id: eventId }));
-      expect(bachsService.getCharge).toHaveBeenCalledWith("ch_test_123");
-    });
-
-    test("lease financial totals updated exactly once", async () => {
-      await sendSigned(baseEvent("collection.succeeded", {}, { id: eventId }));
-      const lease = await Lease.findById(stack.lease._id);
-      expect(lease.totalPaid).toBe(payment.amount);
-      expect(lease.lastPaymentDate).toBeTruthy();
-    });
-
-    test("PAYMENT_MADE activity log written", async () => {
-      await sendSigned(baseEvent("collection.succeeded", {}, { id: eventId }));
-      const logs = await ActivityLog.find({
-        action: "PAYMENT_MADE",
-        entityId: payment._id,
-      });
-      expect(logs.length).toBe(1);
-    });
-
-    test("null charge_id falls back to the signed payload (documented case)", async () => {
-      const res = await sendSigned(
-        baseEvent(
-          "collection.succeeded",
-          { charge_id: null },
-          { id: eventId },
-        ),
-      );
-      expect(res.status).toBe(200);
-      const updated = await Payment.findById(payment._id);
-      expect(updated.status).toBe("paid");
-      expect(bachsService.getCharge).not.toHaveBeenCalled();
-    });
+  test("401 — stale timestamp", async () => {
+    const evt = checkoutCompleted(payment, bachs.pay(payment.bachsCheckoutId).chargeId);
+    const old = Math.floor(Date.now() / 1000) - 600;
+    const res = await deliver(app, evt, { signature: sign(JSON.stringify(evt), { timestamp: old }) });
+    expect(res.status).toBe(401);
   });
 
-  // ── Verification failures — never mark paid on provider mismatch ────────
-
-  describe("provider verification", () => {
-    test("charge amount mismatch → payment stays processing", async () => {
-      bachsService.getCharge.mockResolvedValue({
-        charge_id: "ch_test_123",
-        amount: "1.00",
-        currency: "NGN",
-        status: "succeeded",
-        metadata: { paymentId: payment._id.toString() },
-      });
-
-      const res = await sendSigned(
-        baseEvent("collection.succeeded", {}, { id: eventId }),
-      );
-      expect(res.status).toBe(200);
-      expect(res.body.note).toMatch(/verification failed/i);
-
-      const updated = await Payment.findById(payment._id);
-      expect(updated.status).toBe("processing");
-    });
-
-    test("charge currency mismatch → payment stays processing", async () => {
-      bachsService.getCharge.mockResolvedValue({
-        charge_id: "ch_test_123",
-        amount: "500000.00",
-        currency: "USD",
-        status: "succeeded",
-        metadata: { paymentId: payment._id.toString() },
-      });
-
-      await sendSigned(baseEvent("collection.succeeded", {}, { id: eventId }));
-      const updated = await Payment.findById(payment._id);
-      expect(updated.status).toBe("processing");
-    });
-
-    test("provider says the charge did NOT succeed → payment stays processing", async () => {
-      bachsService.getCharge.mockResolvedValue({
-        charge_id: "ch_test_123",
-        amount: "500000.00",
-        currency: "NGN",
-        status: "failed",
-        metadata: { paymentId: payment._id.toString() },
-      });
-
-      await sendSigned(baseEvent("collection.succeeded", {}, { id: eventId }));
-      const updated = await Payment.findById(payment._id);
-      expect(updated.status).toBe("processing");
-    });
-
-    test("charge does not exist (404) → payment stays processing", async () => {
-      const ApiError = require("../../../src/utils/ApiError");
-      const err = new ApiError(502, "Bachs request failed");
-      err.providerStatus = 404;
-      bachsService.getCharge.mockRejectedValue(err);
-
-      await sendSigned(baseEvent("collection.succeeded", {}, { id: eventId }));
-      const updated = await Payment.findById(payment._id);
-      expect(updated.status).toBe("processing");
-    });
-
-    test("event amount mismatch rejected before any provider call", async () => {
-      await sendSigned(
-        baseEvent(
-          "collection.succeeded",
-          { amount: "999999.00" },
-          { id: eventId },
-        ),
-      );
-      const updated = await Payment.findById(payment._id);
-      expect(updated.status).toBe("processing");
-      expect(bachsService.getCharge).not.toHaveBeenCalled();
-    });
-
-    test("charge metadata pointing at another payment rejected", async () => {
-      bachsService.getCharge.mockResolvedValue({
-        charge_id: "ch_test_123",
-        amount: "500000.00",
-        currency: "NGN",
-        status: "succeeded",
-        metadata: { paymentId: "64b00000000000000000dead" },
-      });
-
-      await sendSigned(baseEvent("collection.succeeded", {}, { id: eventId }));
-      const updated = await Payment.findById(payment._id);
-      expect(updated.status).toBe("processing");
-    });
-
-    test("verification outage → 500 so Bachs retries the delivery", async () => {
-      const err = new Error("Bachs network error: timeout");
-      err.isTransient = true;
-      bachsService.getCharge.mockRejectedValue(err);
-
-      const res = await sendSigned(
-        baseEvent("collection.succeeded", {}, { id: eventId }),
-      );
-      expect(res.status).toBe(500);
-      const updated = await Payment.findById(payment._id);
-      expect(updated.status).toBe("processing");
-    });
+  test("a replayed event is a 200 no-op", async () => {
+    const evt = checkoutCompleted(payment, bachs.pay(payment.bachsCheckoutId).chargeId);
+    expect((await deliver(app, evt)).status).toBe(200);
+    const again = await deliver(app, evt);
+    expect(again.status).toBe(200);
+    expect(again.body.duplicate).toBe(true);
+    expect(provider.getCharge).toHaveBeenCalledTimes(1);
+    expect(await PaymentAudit.countDocuments({ payment: payment._id, event: "PAYMENT_PAID" })).toBe(1);
   });
 
-  // ── Failure / expiry / refund ────────────────────────────────────────────
-
-  describe("terminal outcomes", () => {
-    test("collection.failed (FAILED) → failed", async () => {
-      const res = await sendSigned(
-        baseEvent(
-          "collection.failed",
-          { status: "FAILED", reason: "Card declined" },
-          { id: eventId },
-        ),
-      );
-      expect(res.status).toBe(200);
-      const updated = await Payment.findById(payment._id);
-      expect(updated.status).toBe("failed");
-      expect(updated.paidAt).toBeFalsy();
-      expect(bachsService.getCharge).not.toHaveBeenCalled();
-    });
-
-    test("collection.failed (EXPIRED) → expired", async () => {
-      await sendSigned(
-        baseEvent("collection.failed", { status: "EXPIRED" }, { id: eventId }),
-      );
-      const updated = await Payment.findById(payment._id);
-      expect(updated.status).toBe("expired");
-    });
-
-    test("checkout.expired → expired", async () => {
-      await sendSigned(
-        baseEvent(
-          "checkout.expired",
-          { status: "expired", charge_id: null },
-          { id: eventId },
-        ),
-      );
-      const updated = await Payment.findById(payment._id);
-      expect(updated.status).toBe("expired");
-    });
-
-    test("refund.paid → refunded (looked up by charge id)", async () => {
-      // Reach `paid` first.
-      await sendSigned(baseEvent("collection.succeeded", {}, { id: eventId }));
-
-      const refundEvent = {
-        id: `evt_${crypto.randomBytes(8).toString("hex")}`,
-        type: "refund.paid",
-        created_at: new Date().toISOString(),
-        organization_id: "acct_test",
-        data: {
-          refund_id: "ref_123",
-          charge_id: "ch_test_123",
-          reference: "refund_other_reference",
-          status: "paid",
-          requested_amount: "500000.00",
-          refunded_amount: "500000.00",
-        },
-      };
-      const res = await sendSigned(refundEvent);
-
-      expect(res.status).toBe(200);
-      const updated = await Payment.findById(payment._id);
-      expect(updated.status).toBe("refunded");
-
-      const logs = await ActivityLog.find({
-        action: "PAYMENT_REFUNDED",
-        entityId: payment._id,
-      });
-      expect(logs.length).toBe(1);
-    });
-
-    test("collection.underpaid → stays processing, event recorded", async () => {
-      const res = await sendSigned(
-        baseEvent(
-          "collection.underpaid",
-          {
-            status: "UNDERPAID",
-            amount_paid: "400000.00",
-            amount_expected: "500000.00",
-            amount_remaining: "100000.00",
-          },
-          { id: eventId },
-        ),
-      );
-      expect(res.status).toBe(200);
-
-      const updated = await Payment.findById(payment._id);
-      expect(updated.status).toBe("processing");
-      expect(updated.providerResponse.type).toBe("collection.underpaid");
-      expect(bachsService.getCharge).not.toHaveBeenCalled();
-    });
+  test("a delivery that failed is processed again on retry", async () => {
+    const evt = checkoutCompleted(payment, bachs.pay(payment.bachsCheckoutId).chargeId);
+    provider.getCharge.mockRejectedValueOnce(new provider.BachsError("timeout", { transient: true }));
+    expect((await deliver(app, evt)).status).toBe(500);
+    expect((await reload()).status).toBe("pending");
+    expect((await deliver(app, evt)).status).toBe(200);
+    expect((await reload()).status).toBe("paid");
   });
 
-  // ── Idempotency & out-of-order protection ────────────────────────────────
+  test("400 — not a Bachs event", async () => {
+    expect((await deliver(app, null, { raw: JSON.stringify({ id: "nope", type: "x" }) })).status).toBe(400);
+    expect((await deliver(app, null, { raw: "{not json" })).status).toBe(400);
+  });
+});
 
-  describe("idempotency and state-machine safety", () => {
-    test("same event delivered twice → applied exactly once", async () => {
-      const event = baseEvent("collection.succeeded", {}, { id: eventId });
-      await sendSigned(event);
-      const second = await sendSigned(event);
-
-      expect(second.status).toBe(200);
-      expect(second.body.note).toMatch(/already processed/i);
-
-      const lease = await Lease.findById(stack.lease._id);
-      expect(lease.totalPaid).toBe(payment.amount); // not doubled
-
-      const logs = await ActivityLog.find({
-        action: "PAYMENT_MADE",
-        entityId: payment._id,
-      });
-      expect(logs.length).toBe(1);
-    });
-
-    test("a fresh duplicate event id after paid is a no-op", async () => {
-      await sendSigned(baseEvent("collection.succeeded", {}, { id: eventId }));
-      await sendSigned(
-        baseEvent(
-          "collection.succeeded",
-          {},
-          { id: `evt_${crypto.randomBytes(8).toString("hex")}` },
-        ),
-      );
-
-      const lease = await Lease.findById(stack.lease._id);
-      expect(lease.totalPaid).toBe(payment.amount);
-      const logs = await ActivityLog.find({
-        action: "PAYMENT_MADE",
-        entityId: payment._id,
-      });
-      expect(logs.length).toBe(1);
-    });
-
-    test("stale FAILED event cannot regress a paid payment", async () => {
-      await sendSigned(baseEvent("collection.succeeded", {}, { id: eventId }));
-
-      const res = await sendSigned(
-        baseEvent(
-          "collection.failed",
-          { status: "FAILED" },
-          { id: `evt_${crypto.randomBytes(8).toString("hex")}` },
-        ),
-      );
-
-      expect(res.status).toBe(200);
-      expect(res.body.note).toMatch(/ignored/i);
-
-      const updated = await Payment.findById(payment._id);
-      expect(updated.status).toBe("paid");
-
-      const lease = await Lease.findById(stack.lease._id);
-      expect(lease.totalPaid).toBe(payment.amount);
-    });
-
-    test("stale FAILED event from a superseded checkout is blocked", async () => {
-      // First attempt fails.
-      await sendSigned(
-        baseEvent("collection.failed", { status: "FAILED" }, { id: eventId }),
-      );
-
-      // Tenant retries: a NEW checkout session is created for the payment.
-      await Payment.findByIdAndUpdate(payment._id, {
-        status: "processing",
-        checkoutId: "chk_test_2",
-        checkoutAttempts: 1,
-      });
-
-      // A late duplicate of the first failure arrives with a new event id.
-      const res = await sendSigned(
-        baseEvent(
-          "collection.failed",
-          { status: "FAILED", checkout_id: "chk_test_1" },
-          { id: `evt_${crypto.randomBytes(8).toString("hex")}` },
-        ),
-      );
-      expect(res.status).toBe(200);
-
-      const updated = await Payment.findById(payment._id);
-      expect(updated.status).toBe("processing"); // retry not sabotaged
-
-      // The new checkout's success still lands normally.
-      await sendSigned(
-        baseEvent(
-          "collection.succeeded",
-          { checkout_id: "chk_test_2" },
-          { id: `evt_${crypto.randomBytes(8).toString("hex")}` },
-        ),
-      );
-      const final = await Payment.findById(payment._id);
-      expect(final.status).toBe("paid");
-    });
-
-    test("duplicate FAILED events with different ids only apply once", async () => {
-      await sendSigned(
-        baseEvent("collection.failed", { status: "FAILED" }, { id: eventId }),
-      );
-      await sendSigned(
-        baseEvent(
-          "collection.failed",
-          { status: "FAILED" },
-          { id: `evt_${crypto.randomBytes(8).toString("hex")}` },
-        ),
-      );
-
-      const logs = await ActivityLog.find({
-        action: "PAYMENT_FAILED",
-        entityId: payment._id,
-      });
-      expect(logs.length).toBe(1);
-    });
-
-    test("refund event arriving before payment is paid is ignored", async () => {
-      const refundEvent = {
-        id: `evt_${crypto.randomBytes(8).toString("hex")}`,
-        type: "refund.paid",
-        created_at: new Date().toISOString(),
-        data: {
-          charge_id: "ch_test_123",
-          reference: "refund_x",
-          status: "paid",
-        },
-      };
-      await sendSigned(refundEvent);
-      const updated = await Payment.findById(payment._id);
-      expect(updated.status).toBe("processing");
-    });
+describe("re-checking the charge", () => {
+  test("amount mismatch: not paid, admin alerted", async () => {
+    const charge = bachs.pay(payment.bachsCheckoutId, { amount: 100 });
+    const res = await deliver(app, checkoutCompleted(payment, charge.chargeId));
+    expect(res.status).toBe(200);
+    expect(res.body.result).toBe("rejected: amount");
+    expect((await reload()).status).toBe("pending");
+    expect(await PaymentAudit.countDocuments({ payment: payment._id, event: "PAYMENT_VERIFICATION_FAILED" })).toBe(1);
+    expect(sentTo("admin@rentsafe.test")).toContain("[RentSafe payments] Payment didn't match");
   });
 
-  // ── Routing / unknown input ──────────────────────────────────────────────
+  test.each([
+    ["currency", { currency: "USD" }],
+    ["amount paid", { amountPaid: 100 }],
+    ["platform fee", { platformFee: 1 }],
+    ["landlord share", { destinationAmount: 1 }],
+    ["reference", { reference: "RS-PAY-OTHER" }],
+    ["payment id", { paymentId: "64b000000000000000000000" }],
+    ["status", { status: "pending" }],
+  ])("%s mismatch is rejected", async (problem, overrides) => {
+    const charge = bachs.pay(payment.bachsCheckoutId, overrides);
+    const res = await deliver(app, checkoutCompleted(payment, charge.chargeId));
+    expect(res.body.result).toMatch(new RegExp(`^rejected: .*${problem}`));
+    expect((await reload()).status).toBe("pending");
+  });
 
-  describe("event routing", () => {
-    test("200 — unknown event type acknowledged and ignored", async () => {
-      const res = await sendSigned({
-        id: `evt_${crypto.randomBytes(8).toString("hex")}`,
-        type: "invoice.paid",
-        created_at: new Date().toISOString(),
-        data: {},
-      });
-      expect(res.status).toBe(200);
-      expect(res.body.note).toMatch(/unrecognized/i);
+  test("unknown paymentId is rejected", async () => {
+    const charge = bachs.pay(payment.bachsCheckoutId);
+    const evt = checkoutCompleted({ ...payment.toObject(), _id: "64b000000000000000000000" }, charge.chargeId);
+    const res = await deliver(app, evt);
+    expect(res.body.result).toBe("rejected: unknown payment");
+    expect((await reload()).status).toBe("pending");
+  });
 
-      const updated = await Payment.findById(payment._id);
-      expect(updated.status).toBe("processing");
-    });
+  test("checkout.completed without payment_status paid is ignored", async () => {
+    const res = await deliver(app, checkoutCompleted(payment, null, "unpaid"));
+    expect(res.body.result).toMatch(/^ignored/);
+    expect((await reload()).status).toBe("pending");
+    expect(provider.getCharge).not.toHaveBeenCalled();
+  });
 
-    test("200 — unrecognized charge status acknowledged without changes", async () => {
-      const res = await sendSigned(
-        baseEvent("collection.succeeded", { status: "SOME_UNKNOWN_STATUS" }),
-      );
-      expect(res.status).toBe(200);
-      const updated = await Payment.findById(payment._id);
-      expect(updated.status).toBe("processing");
-    });
+  test("transfer to the wrong destination is flagged", async () => {
+    const charge = bachs.pay(payment.bachsCheckoutId);
+    await deliver(app, checkoutCompleted(payment, charge.chargeId));
+    payment = await reload();
+    const res = await deliver(app, transferCreated(payment, { destination: "acct_someone_else" }));
+    expect(res.body.result).toBe("rejected: destination account");
+    expect((await reload()).transferredAt).toBeNull();
+    expect(sentTo("admin@rentsafe.test")).toContain("[RentSafe payments] Landlord share went to the wrong place");
 
-    test("200 — checkout.completed without payment does not mark paid", async () => {
-      const res = await sendSigned({
-        id: `evt_${crypto.randomBytes(8).toString("hex")}`,
-        type: "checkout.completed",
-        created_at: new Date().toISOString(),
-        data: {
-          checkout_id: payment.checkoutId,
-          status: "completed",
-          payment_status: "no_payment_required",
-          reference: payment.transactionReference,
-          amount: "500000.00",
-          currency: "NGN",
-        },
-      });
-      expect(res.status).toBe(200);
-      const updated = await Payment.findById(payment._id);
-      expect(updated.status).toBe("processing");
-    });
+    const ok = await deliver(app, transferCreated(payment));
+    expect(ok.body.result).toBe("recorded");
+    expect((await reload()).transferredAt).toBeInstanceOf(Date);
+  });
+});
 
-    test("200 — checkout.completed with a paid charge marks paid", async () => {
-      const res = await sendSigned({
-        id: `evt_${crypto.randomBytes(8).toString("hex")}`,
-        type: "checkout.completed",
-        created_at: new Date().toISOString(),
-        data: {
-          checkout_id: payment.checkoutId,
-          status: "completed",
-          payment_status: "paid",
-          reference: payment.transactionReference,
-          amount: "500000.00",
-          currency: "NGN",
-          metadata: { paymentId: payment._id.toString() },
-          charge: {
-            id: "ch_test_123",
-            status: "succeeded",
-            amount: "500000.00",
-            currency: "NGN",
-            metadata: { paymentId: payment._id.toString() },
-          },
-        },
-      });
-      expect(res.status).toBe(200);
-      const updated = await Payment.findById(payment._id);
-      expect(updated.status).toBe("paid");
-      expect(updated.bachsTransactionId).toBe("ch_test_123");
-    });
+describe("transitions", () => {
+  const payIt = async () => {
+    const charge = bachs.pay(payment.bachsCheckoutId);
+    await deliver(app, checkoutCompleted(payment, charge.chargeId));
+    payment = await reload();
+    return charge;
+  };
+  const payoutPaid = (extra = {}) =>
+    event("payout.paid", { withdrawal_id: `wd_${Date.now()}`, amount: "67291.66", withdrawal_fee: "50.00", ...extra }, { account: payment.landlordAccountId });
 
-    test("200 — event for an unknown payment acknowledged without changes", async () => {
-      const res = await sendSigned({
-        id: `evt_${crypto.randomBytes(8).toString("hex")}`,
-        type: "collection.succeeded",
-        created_at: new Date().toISOString(),
-        data: {
-          charge_id: "ch_unknown",
-          checkout_id: "chk_unknown",
-          reference: "RS-99999999-FFFFFF",
-          status: "SUCCEEDED",
-          amount: "500000.00",
-          currency: "NGN",
-          metadata: {},
-        },
-      });
-      expect(res.status).toBe(200);
-      expect(res.body.note).toMatch(/not found/i);
-    });
+  test("pending → paid → paid_out on payout.paid", async () => {
+    await payIt();
+    await deliver(app, transferCreated(payment));
+    const res = await deliver(app, payoutPaid());
+    expect(res.body.result).toBe("paid out 1");
+    expect((await reload()).status).toBe("paid_out");
+    expect(await Payout.countDocuments({ status: "completed" })).toBe(1);
+  });
+
+  test("out of order: a late checkout.expired never undoes a payment", async () => {
+    await payIt();
+    const res = await deliver(app, event("checkout.expired", { checkout_id: payment.bachsCheckoutId, metadata: { paymentId: String(payment._id) } }));
+    expect(res.status).toBe(200);
+    expect((await reload()).status).toBe("paid");
+  });
+
+  test("out of order: payout.paid before checkout.completed leaves the payment alone", async () => {
+    await deliver(app, payoutPaid());
+    expect((await reload()).status).toBe("pending");
+    await payIt();
+    expect((await reload()).status).toBe("paid");
+  });
+
+  test("checkout.expired is confirmed with Bachs, then the payment expires", async () => {
+    bachs.state.checkouts.get(payment.bachsCheckoutId).status = "expired";
+    await deliver(app, event("checkout.expired", { checkout_id: payment.bachsCheckoutId, metadata: { paymentId: String(payment._id) } }));
+    expect((await reload()).status).toBe("expired");
+  });
+
+  test("checkout.expired while Bachs still shows it open changes nothing", async () => {
+    await deliver(app, event("checkout.expired", { checkout_id: payment.bachsCheckoutId, metadata: { paymentId: String(payment._id) } }));
+    expect((await reload()).status).toBe("pending");
+  });
+
+  test("a won dispute goes back to the state before it", async () => {
+    const charge = await payIt();
+    await deliver(app, transferCreated(payment));
+    await deliver(app, payoutPaid());
+    expect((await reload()).status).toBe("paid_out");
+
+    await deliver(app, event("dispute.created", { dispute_id: "dp_1", charge_id: charge.chargeId, reason: "fraudulent" }));
+    expect((await reload()).status).toBe("disputed");
+    const subjects = sentTo("admin@rentsafe.test");
+    expect(subjects).toContain("[RentSafe payments] Rent payment disputed");
+    const alert = transporter.sendMail.mock.calls.find(([m]) => m.subject.includes("disputed"))[0].html;
+    expect(alert).toContain("/evidence"); // the evidence package
+    expect(alert).toContain("/receipt");
+
+    await deliver(app, event("dispute.won", { dispute_id: "dp_1", charge_id: charge.chargeId }));
+    const after = await reload();
+    expect(after.status).toBe("paid_out");
+    expect(after.dispute.status).toBe("won");
+  });
+
+  test("a lost dispute is recorded as owed by the landlord", async () => {
+    const charge = await payIt();
+    await deliver(app, event("dispute.created", { dispute_id: "dp_2", charge_id: charge.chargeId }));
+    await deliver(app, event("dispute.lost", { dispute_id: "dp_2", charge_id: charge.chargeId }));
+    expect((await reload()).status).toBe("dispute_lost");
+    const debt = await LandlordDebt.findOne({ sourcePayment: payment._id });
+    expect(debt).toMatchObject({ reason: "dispute_lost", amount: 6729166, remaining: 6729166, status: "open" });
+    expect(debt.description).toMatch(/^lost dispute for /);
+  });
+
+  test("payout.failed emails the landlord and alerts the admin", async () => {
+    await payIt();
+    const res = await deliver(app, event("payout.failed", { withdrawal_id: "wd_f1", error: "Account closed" }, { account: payment.landlordAccountId }));
+    expect(res.body.result).toBe("recorded");
+    expect(sentTo(stack.landlord.email)).toContain("A payout to your bank failed");
+    expect(sentTo("admin@rentsafe.test")).toContain("[RentSafe payments] Payout failed");
+    expect((await reload()).status).toBe("paid"); // the money stays in their balance
+  });
+
+  test("every transition is audited", async () => {
+    await payIt();
+    await deliver(app, transferCreated(payment));
+    await deliver(app, payoutPaid());
+    const events = (await PaymentAudit.find({ payment: payment._id }).sort({ createdAt: 1 })).map((a) => a.event);
+    expect(events).toEqual(expect.arrayContaining(["PAYMENT_CREATED", "CHECKOUT_CREATED", "PAYMENT_PAID", "SHARE_TRANSFERRED", "PAYMENT_PAID_OUT"]));
+  });
+
+  test("PaymentAudit is append-only", async () => {
+    const entry = await PaymentAudit.findOne({ payment: payment._id });
+    await expect(PaymentAudit.updateOne({ _id: entry._id }, { $set: { event: "X" } })).rejects.toThrow();
+    await expect(PaymentAudit.deleteOne({ _id: entry._id })).rejects.toThrow();
   });
 });

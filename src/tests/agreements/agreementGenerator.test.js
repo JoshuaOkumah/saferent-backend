@@ -1,3 +1,5 @@
+const path = require("path");
+const AdmZip = require("adm-zip");
 // The agreement's dates must come from the lease, never from today's date.
 const {
   buildPlaceholders,
@@ -181,8 +183,8 @@ const TERMS_XML = [
   runs("RentSafe", " Property ID:", " _______________________________________________"),
   runs("3.2 Monthly rent shall be due on the ___ day of each calendar month, beginning on ________ 20__."),
   runs("3.2 ", "First Instalment", " is due on or before: ________ 20__", "Second Instalment", " is due on or before: ________ 20__"),
-  runs("3.3 ", "All payments shall be made exclusively through the ", "RentSafe", " platform", " to the Tenant's dedicated virtual account:"),
-  runs("Virtual Account Number:", " ________________________", "Bank / Provider:", "Account Name:", " ______________________________"),
+  runs("3.3 ", "All payments shall be made exclusively through the ", "RentSafe", " platform", ", which pays them into the Landlord's verified payout account."),
+  runs("3.4 A seven (7) day advance reminder and a three (3) day final reminder shall be automatically issued by RentSafe before each monthly payment falls due."),
   runs("4.4 Such conduct is a criminal offence under the ", "__________", " State Tenancy Law."),
   runs("6.2 The Tenant is responsible for minor internal repairs and maintenance not exceeding ₦________ in value."),
   runs("Stage 2 — Mediation:", " either party may refer the matter to the Lagos State Real Estate Transaction Department (or equivalent state body) for mediation."),
@@ -241,15 +243,26 @@ describe("agreement premises, state and terms", () => {
     expect(endOfMonth).toContain("Second Instalment is due on or before: 29th February 2028");
   });
 
-  test("names the landlord's account and rewords clause 3.3 to match", () => {
-    const [, , , , , lead, account] = fillTerms();
-    expect(lead).toBe("3.3 All payments shall be made exclusively through the RentSafe platform into the Landlord's account:");
-    expect(account).toBe("Account Number: 2012345678Bank / Provider: Zenith BankAccount Name: Chukwuma Nwosu");
+  test("clause 3.3: rent goes through RentSafe; no bank details are printed", () => {
+    const lines = fillTerms();
+    expect(lines[5]).toBe(
+      "3.3 All payments shall be made exclusively through the RentSafe platform, which pays them into the Landlord's verified payout account.",
+    );
+    // The old profile bank fields are still stored, but never reach the agreement.
+    const all = lines.join(" ");
+    expect(all).not.toContain("2012345678");
+    expect(all).not.toContain("Zenith");
   });
 
-  test("never moves one account detail into another's blank", () => {
-    const account = fillTerms({ bankAccount: { bankName: "", accountNumber: "2012345678", accountName: "Chukwuma Nwosu" } })[6];
-    expect(account).toBe("Account Number: 2012345678Bank / Provider:Account Name: Chukwuma Nwosu");
+  test.each(["monthly", "biannual", "annual"])("the %s template's clause 3.3 names the payout account, not a bank account", (name) => {
+    const xml = new AdmZip(path.join(__dirname, "../../templates", `${name}.docx`)).readAsText("word/document.xml");
+    const lines = (xml.match(/<w:p[ >][\s\S]*?<\/w:p>/g) || []).map((p) =>
+      (p.match(/<w:t[^>]*>[^<]*<\/w:t>/g) || []).map((t) => t.replace(/<[^>]+>/g, "")).join(""),
+    );
+    expect(lines).toContain(
+      "3.3 All payments shall be made exclusively through the RentSafe platform, which pays them into the Landlord's verified payout account.",
+    );
+    expect(xml).not.toMatch(/virtual account|Account Number|Account Name|Bank \/ Provider/i);
   });
 
   test("names the property's state in the law, mediation and governing-law clauses", () => {

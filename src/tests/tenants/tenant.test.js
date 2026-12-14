@@ -62,28 +62,26 @@ describe("Tenant Endpoints", () => {
       expect(res.body.data.invitation.status).toBe("Pending");
     });
 
-    test("400 — refused without a saved bank account, and nothing is created", async () => {
-      await User.updateOne({ _id: landlord._id }, { $set: { bankAccount: null } });
+    test("400 — refused without a payout account, and nothing is created", async () => {
+      await require("../../../src/models/PayoutAccount").deleteOne({ landlord: landlord._id });
       const payload = validOnboardPayload();
       const res = await api.post("/api/tenants/onboard", payload, token);
 
       expect(res.status).toBe(400);
-      expect(res.body.message).toBe(
-        "Add your bank account in your profile first. The tenancy agreement names the account your tenant pays rent into.",
-      );
+      expect(res.body.message).toBe("Set up your payout account in Settings first. Rent is paid into it.");
       expect(await Tenant.countDocuments({ email: payload.email })).toBe(0);
       expect(await User.countDocuments({ email: payload.email })).toBe(0);
       expect(await Lease.countDocuments({ unit: unit._id })).toBe(0);
     });
 
-    test("400 — refused with an incomplete bank account", async () => {
-      await User.updateOne(
-        { _id: landlord._id },
-        { $set: { bankAccount: { bankName: "Zenith Bank", accountNumber: "", accountName: "Test" } } },
+    test("400 — refused while the payout account awaits the landlord's confirmation", async () => {
+      await require("../../../src/models/PayoutAccount").updateOne(
+        { landlord: landlord._id },
+        { $set: { status: "awaiting_confirmation" } },
       );
       const res = await api.post("/api/tenants/onboard", validOnboardPayload(), token);
       expect(res.status).toBe(400);
-      expect(res.body.message).toMatch(/add your bank account/i);
+      expect(res.body.message).toBe("Set up your payout account in Settings first. Rent is paid into it.");
     });
 
     test("minor repairs limit defaults to ₦50,000 and can be set", async () => {
