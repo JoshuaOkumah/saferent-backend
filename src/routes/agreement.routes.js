@@ -4,6 +4,7 @@ const router = express.Router();
 const {
   getAgreement,
   getSigningStatus,
+  getDocument,
   tenantSign,
   landlordSign,
   getAuditTrail,
@@ -20,6 +21,7 @@ router.use(protect);
 // Both landlord and tenant can view agreement and signing status
 router.get("/:leaseId", getAgreement);
 router.get("/:leaseId/status", getSigningStatus);
+router.get("/:leaseId/document", getDocument);
 
 // Landlord only
 router.patch(

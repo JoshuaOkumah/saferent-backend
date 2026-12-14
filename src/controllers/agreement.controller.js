@@ -14,6 +14,8 @@ const {
 } = require("../services/agreement.service");
 const { createAuditEvent } = require("../services/auditTrail.service");
 const { findLeaseForUser } = require("../services/lease.service");
+const { fetchAgreementPdf } = require("../services/agreementDocument.service");
+const { sha256 } = require("../utils/crypto");
 const {
   sendEmail,
   agreementToSignEmailHTML,
@@ -54,6 +56,80 @@ const getAgreement = async (req, res) => {
   });
 
   res.status(200).json({ success: true, data: agreement });
+};
+
+// ─── GET /api/agreements/:leaseId/document ────────────────────────────────────
+// The agreement PDF itself, for the lease's landlord or tenant (or an admin).
+// Fetched from Cloudinary with a short-lived signed link and checked against
+// the stored hash before it's sent, so the parties read exactly what they sign.
+// ?download=1 sends it as an attachment and records DOCUMENT_DOWNLOADED.
+const getDocument = async (req, res) => {
+  const leaseId = req.params.leaseId;
+  const lease = await findLeaseForUser(leaseId, req.user);
+  if (!lease) throw new ApiError(404, "Lease not found");
+
+  const agreement = await RentalAgreement.findOne({ lease: leaseId });
+  if (!agreement) throw new ApiError(404, "Agreement not found");
+
+  const active = agreement.activeVersion;
+  const publicId = active?.cloudinary?.publicId || agreement.document?.publicId;
+  const expectedHash = agreement.document?.documentHash;
+  if (agreement.documentStatus !== "ready" || !publicId || !expectedHash) {
+    throw new ApiError(
+      409,
+      "The agreement document isn't ready. The landlord needs to regenerate it.",
+    );
+  }
+
+  let buffer;
+  try {
+    buffer = await fetchAgreementPdf({
+      publicId,
+      resourceType: active?.cloudinary?.resourceType || "raw",
+    });
+  } catch (err) {
+    console.error("Agreement download failed:", err.message);
+    throw new ApiError(502, "The agreement document couldn't be loaded. Try again in a minute.");
+  }
+
+  const audit = {
+    agreement: agreement._id,
+    agreementReference: agreement.agreementReference,
+    actor: req.user.id,
+    actorRole: req.user.role,
+    ipAddress: req.ip,
+    userAgent: req.headers["user-agent"],
+    agreementVersion: agreement.currentVersion,
+    documentHash: expectedHash,
+  };
+
+  const actualHash = sha256(buffer);
+  if (actualHash !== expectedHash) {
+    await createAuditEvent({
+      ...audit,
+      event: "DOCUMENT_INTEGRITY_FAILED",
+      metadata: { actualHash, source: "document download" },
+    });
+    throw new ApiError(
+      409,
+      `Document integrity check failed for ${agreement.agreementReference}. The stored file doesn't match the agreement.`,
+    );
+  }
+
+  const download = req.query.download === "1" || req.query.download === "true";
+  if (download) {
+    await createAuditEvent({ ...audit, event: "DOCUMENT_DOWNLOADED" });
+  }
+
+  const filename = `${agreement.agreementReference || "agreement"}.pdf`;
+  res.set({
+    "Content-Type": "application/pdf",
+    "Content-Length": buffer.length,
+    "Content-Disposition": `${download ? "attachment" : "inline"}; filename="${filename}"`,
+    "Cache-Control": "private, no-store",
+    "X-Content-Type-Options": "nosniff",
+  });
+  res.status(200).send(buffer);
 };
 
 // ─── GET /api/agreements/:leaseId/status ─────────────────────────────────────
@@ -494,6 +570,7 @@ module.exports = {
   remind,
   regenerate,
   getAgreement,
+  getDocument,
   getSigningStatus,
   tenantSign,
   landlordSign,
