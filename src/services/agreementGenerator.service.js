@@ -107,7 +107,6 @@ const buildPlaceholders = ({
   const firstInstalment = formatDateShort(startDate);
   const secondInstalment = formatDateShort(addMonths(startDate, 6));
 
-  const bank = landlord.bankAccount || {};
   const state = stateFor(property.state);
 
   return {
@@ -142,11 +141,6 @@ const buildPlaceholders = ({
     // Unit
     "{{unitNumber}}": unit.unitNumber || "",
     "{{unitDescription}}": [unit.unitNumber, unit.unitType].filter(Boolean).join(", "),
-
-    // The landlord's account, where rent is paid
-    "{{bankName}}": bank.bankName || "",
-    "{{accountNumber}}": bank.accountNumber || "",
-    "{{accountName}}": bank.accountName || "",
 
     // Lease dates
     "{{startDate}}": formatDateShort(startDate),
@@ -324,25 +318,6 @@ const applyTerms = (xml, placeholders) => {
       `not exceeding ${placeholders["{{minorRepairsLimit}}"]} in value`,
     );
 
-  // Rent is paid into the landlord's own account. The templates describe a
-  // RentSafe virtual account for the tenant, so clause 3.3 is reworded to match.
-  if (placeholders["{{accountNumber}}"]) {
-    result = result
-      .replace(
-        / to the Tenant(?:'|&apos;|’)s dedicated virtual account(?: number assigned by RentSafe)?:/g,
-        " into the Landlord's account:",
-      )
-      .replace(/(<w:t[^>]*>)Virtual Account Number:/, "$1Account Number:");
-  }
-  result = fillField(result, "Account Number", placeholders["{{accountNumber}}"]);
-  result = fillField(result, "Account Name", placeholders["{{accountName}}"]);
-  // "Bank / Provider:" has no blank in the templates; the name follows the label.
-  if (placeholders["{{bankName}}"]) {
-    result = result.replace(
-      /(<w:t[^>]*>)Bank \/ Provider:(<\/w:t>)/,
-      (_, open, close) => `${open}Bank / Provider: ${escapeXml(placeholders["{{bankName}}"])}${close}`,
-    );
-  }
   return result;
 };
 

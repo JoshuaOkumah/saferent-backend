@@ -168,11 +168,11 @@ describe("Lease renewal agreements", () => {
     expect((await Lease.findById(lease._id)).status).toBe("Active");
   });
 
-  test("400 — refused without a saved bank account, creating nothing", async () => {
-    await User.updateOne({ _id: landlord._id }, { $set: { bankAccount: null } });
+  test("400 — refused without a verified payout account, creating nothing", async () => {
+    await require("../../../src/models/PayoutAccount").updateOne({ landlord: landlord._id }, { $set: { status: "pending" } });
     const res = await renew();
     expect(res.status).toBe(400);
-    expect(res.body.message).toMatch(/add your bank account/i);
+    expect(res.body.message).toBe("Set up your payout account in Settings first. Rent is paid into it.");
     expect(await Lease.countDocuments({ renewedFrom: lease._id })).toBe(0);
   });
 });

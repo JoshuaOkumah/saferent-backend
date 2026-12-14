@@ -7,9 +7,9 @@ const Lease = require("../../../src/models/Lease");
 const TenantInvitation = require("../../../src/models/TenantInvitation");
 const RentalAgreement = require("../../../src/models/RentalAgreement");
 const Payment = require("../../../src/models/Payment");
-const generateTransactionReference = require("../../../src/utils/generateTransactionReference");
 const { generateLeaseNumber } = require("../../../src/services/lease.service");
 const { generateAgreementReference } = require("../../../src/utils/crypto");
+const { createPayoutAccount } = require("../helpers/auth");
 
 // ─── Property factory ─────────────────────────────────────────────────────────
 const createProperty = async (ownerId, overrides = {}) => {
@@ -236,17 +236,28 @@ const createPayment = async (
   unitId,
   overrides = {},
 ) => {
+  // Amounts in kobo: a ₦500,000 instalment with the 5% commission and ₦150 fee.
+  const period = overrides.period || new Date(Date.UTC(2026, 6, 1));
   return Payment.create({
+    reference: `RS-PAY-TEST-${new mongoose.Types.ObjectId()}`,
     lease: leaseId,
     tenant: tenantId,
     landlord: landlordId,
     unit: unitId,
-    amount: 500000,
-    month: 7,
-    year: 2026,
+    period,
+    periodKey: `${leaseId}:${period.toISOString().slice(0, 10)}`,
+    amounts: {
+      instalment: 50000000,
+      commission: 2500000,
+      tenantFee: 15000,
+      total: 50015000,
+      recovered: 0,
+      landlordShare: 47500000,
+      platformFee: 2515000,
+    },
+    paidBy: tenantId,
+    landlordAccountId: `acct_test_${landlordId}`,
     status: "pending",
-    transactionReference: generateTransactionReference(),
-    dueDate: new Date("2026-07-01"),
     ...overrides,
   });
 };
@@ -262,12 +273,8 @@ const createFullStack = async () => {
     provider: "local",
     isVerified: true,
     accountStatus: "Active",
-    bankAccount: {
-      bankName: "Zenith Bank",
-      accountNumber: "2012345678",
-      accountName: "Stack Landlord",
-    },
   });
+  await createPayoutAccount(landlord._id, { accountName: "STACK LANDLORD" });
 
   const property = await createProperty(landlord._id);
   const unit = await createUnit(property._id, landlord._id);

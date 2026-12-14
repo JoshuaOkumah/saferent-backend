@@ -260,7 +260,7 @@ const RentalAgreement = require("../models/RentalAgreement");
 const ApiError = require("../utils/ApiError");
 const mongoose = require("mongoose");
 const {
-  assertLandlordBankAccount,
+  assertLandlordPayoutAccount,
   uploadPendingAgreement,
 } = require("./agreement.service");
 const { renderAgreementPDF } = require("./agreementGenerator.service");
@@ -318,10 +318,10 @@ const onboardTenant = async ({
     minorRepairsLimit,
   } = leaseData;
 
-  // ── 0. The agreement needs the landlord's bank account ────────────────────
+  // ── 0. Rent needs the landlord's verified payout account ──────────────────
   // Checked first, so nothing is created for an agreement that can't be issued.
   const landlord = await User.findById(landlordId);
-  await assertLandlordBankAccount(landlord);
+  await assertLandlordPayoutAccount(landlord);
 
   // ── 1. Verify property ────────────────────────────────────────────────────
   const property = await Property.findOne({

@@ -20,7 +20,10 @@
     "test:integration": "jest tests/integration --runInBand --forceExit",
     "test:middleware": "jest tests/middleware --runInBand --forceExit",
     "test:utils": "jest tests/utils --runInBand --forceExit",
-    "test:ci": "jest --runInBand --forceExit --detectOpenHandles --ci --coverage"
+    "test:ci": "jest --runInBand --forceExit --detectOpenHandles --ci --coverage",
+    "payments:hourly": "node src/payments/reconcile.job.js hourly",
+    "payments:daily": "node src/payments/reconcile.job.js daily",
+    "payments:sandbox": "node scripts/sandbox-payment.js"
   },
   "repository": {
     "type": "git",

@@ -30,13 +30,10 @@ app.use(globalLimiter);
 // ─── Logging ──────────────────────────────────────────────────────────────────
 app.use(morgan(process.env.NODE_ENV === "development" ? "dev" : "tiny"));
 
-// ─── Webhook route MUST come before express.json() ────────────────────────────
-// Raw body is required for signature verification
-app.use(
-  "/api/webhooks",
-  express.raw({ type: "application/json" }),
-  require("./routes/webhook.routes"),
-);
+// ─── Webhooks MUST come before express.json() ─────────────────────────────────
+// The signature is checked against the raw body; the router parses it raw.
+const payments = require("./payments/payment.routes");
+app.use("/api/webhooks", payments.webhookRouter);
 
 // ─── Body parsing ─────────────────────────────────────────────────────────────
 app.use(express.json());
@@ -59,7 +56,8 @@ app.use("/api/units", require("./routes/unit.routes"));
 app.use("/api/tenants", require("./routes/tenant.routes"));
 app.use("/api/leases", require("./routes/lease.routes"));
 app.use("/api/agreements", require("./routes/agreement.routes"));
-app.use("/api/payments", require("./routes/payment.routes"));
+app.use("/api/payments", payments.paymentsRouter);
+app.use("/api/admin/payments", payments.adminRouter);
 
 // ─── 404 handler ──────────────────────────────────────────────────────────────
 app.use((req, res) => {

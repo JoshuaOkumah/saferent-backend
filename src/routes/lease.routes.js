@@ -19,7 +19,7 @@ const {
   renewLeaseRules,
   terminateLeaseRules,
 } = require("../validators/lease.validator");
-const { getLeasePayments } = require("../controllers/payment.controller");
+const { getLeasePayments } = require("../payments/payment.routes");
 
 router.use(protect, restrictTo("landlord", "admin"));
 

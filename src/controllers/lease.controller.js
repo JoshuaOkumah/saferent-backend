@@ -7,7 +7,7 @@ const ApiError = require("../utils/ApiError");
 const User = require("../models/User");
 const {
   createLeaseWithAgreement,
-  assertLandlordBankAccount,
+  assertLandlordPayoutAccount,
 } = require("../services/agreement.service");
 const {
   sendEmail,
@@ -193,8 +193,8 @@ const createLease = async (req, res) => {
     notes,
   } = req.body;
 
-  // The agreement needs the landlord's bank account; check before creating anything.
-  const landlord = await assertLandlordBankAccount(await User.findById(req.user.id));
+  // Rent goes to the landlord's verified payout account; check before creating anything.
+  const landlord = await assertLandlordPayoutAccount(await User.findById(req.user.id));
 
   const tenant = await Tenant.findOne({ _id: tenantId, owner: req.user.id });
   if (!tenant) throw new ApiError(404, "Tenant not found");
@@ -562,8 +562,8 @@ const renewLease = async (req, res) => {
   });
   if (pendingRenewal) throw new ApiError(400, RENEWAL_IN_PROGRESS);
 
-  // The agreement names the landlord's bank account.
-  const landlord = await assertLandlordBankAccount(
+  // Rent goes to the landlord's verified payout account.
+  const landlord = await assertLandlordPayoutAccount(
     await User.findById(req.user.id),
   );
 

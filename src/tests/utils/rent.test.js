@@ -1,5 +1,4 @@
 const { instalmentAmount } = require("../../../src/utils/rent");
-const { computeAmountDue } = require("../../../src/services/paymentService");
 
 // A lease's rentAmount is the annual rent; each billing period owes its share.
 describe("instalmentAmount", () => {
@@ -15,10 +14,5 @@ describe("instalmentAmount", () => {
 
   test("rounds to the kobo", () => {
     expect(instalmentAmount(lease("Monthly", 1000000))).toBe(83333.33);
-  });
-
-  test("payments charge the instalment, not the annual rent", () => {
-    expect(computeAmountDue(lease("Monthly", 1200000))).toBe(100000);
-    expect(computeAmountDue(lease("Annually", 1200000))).toBe(1200000);
   });
 });

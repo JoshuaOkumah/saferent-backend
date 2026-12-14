@@ -1,13 +1,35 @@
 const request = require("supertest");
 const app = require("../../../src/app");
 const User = require("../../../src/models/User");
+const PayoutAccount = require("../../../src/models/PayoutAccount");
 const { generateToken } = require("../../../src/utils/jwt");
 
 /**
- * Create a landlord User directly in DB (bypasses OTP).
- * Returns the user document.
+ * A landlord's payout account, straight into the DB (the Bachs flow is tested
+ * in tests/payments). status defaults to "verified", the state that lets a
+ * landlord onboard tenants, create leases and renew them.
  */
-const createLandlord = async (overrides = {}) => {
+const createPayoutAccount = async (landlordId, overrides = {}) =>
+  PayoutAccount.create({
+    landlord: landlordId,
+    bachsAccountId: `acct_test_${landlordId}`,
+    status: "verified",
+    bachsDestinationId: `pd_test_${landlordId}`,
+    bankName: "Guaranty Trust Bank",
+    last4: "1234",
+    accountName: "TEST LANDLORD",
+    nameCheck: "match",
+    verifiedAt: new Date(),
+    payoutSchedule: "daily",
+    ...overrides,
+  });
+
+/**
+ * Create a landlord User directly in DB (bypasses OTP).
+ * Returns the user document. Comes with a verified payout account; pass
+ * { payoutAccount: null } for none, or { payoutAccount: { status: "pending" } }.
+ */
+const createLandlord = async ({ payoutAccount, ...overrides } = {}) => {
   const data = {
     name: overrides.name || "Test Landlord",
     email: overrides.email || "landlord@test.com",
@@ -17,8 +39,7 @@ const createLandlord = async (overrides = {}) => {
     provider: "local",
     isVerified: true,
     accountStatus: "Active",
-    // A saved bank account: landlords need one to issue tenancy agreements.
-    // Pass { bankAccount: null } to test a landlord without one.
+    // The old profile bank account: still stored, no longer used for rent.
     bankAccount: {
       bankName: "Zenith Bank",
       accountNumber: "2012345678",
@@ -26,7 +47,9 @@ const createLandlord = async (overrides = {}) => {
     },
     ...overrides,
   };
-  return User.create(data);
+  const landlord = await User.create(data);
+  if (payoutAccount !== null) await createPayoutAccount(landlord._id, payoutAccount);
+  return landlord;
 };
 
 /**
@@ -91,6 +114,7 @@ const getTenantWithToken = async (tenantProfileId, overrides = {}) => {
 const authHeader = (token) => ({ Authorization: `Bearer ${token}` });
 
 module.exports = {
+  createPayoutAccount,
   createLandlord,
   createOtherLandlord,
   createTenantUser,
