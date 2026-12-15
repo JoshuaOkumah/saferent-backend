@@ -25,7 +25,6 @@ const sanitizeUser = (user) => ({
   provider: user.provider,
   isVerified: user.isVerified,
   profilePhoto: user.profilePhoto,
-  bankAccount: user.bankAccount,
   createdAt: user.createdAt,
 });
 

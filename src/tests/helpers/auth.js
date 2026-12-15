@@ -39,12 +39,6 @@ const createLandlord = async ({ payoutAccount, ...overrides } = {}) => {
     provider: "local",
     isVerified: true,
     accountStatus: "Active",
-    // The old profile bank account: still stored, no longer used for rent.
-    bankAccount: {
-      bankName: "Zenith Bank",
-      accountNumber: "2012345678",
-      accountName: "Test Landlord",
-    },
     ...overrides,
   };
   const landlord = await User.create(data);

@@ -77,104 +77,26 @@ describe("Profile Endpoints", () => {
     });
   });
 
-  // ── PATCH /api/profile/bank-account ──────────────────────────────────────────
+  // ── The old bank account (replaced by the payout account) ──────────────────
 
-  describe("PATCH /api/profile/bank-account", () => {
-    const validBank = {
-      bankName: "Zenith Bank",
-      accountNumber: "2012345678",
-      accountName: "Test Landlord",
-    };
-
-    test("200 — saves bank account", async () => {
-      const res = await api.patch(
+  describe("the old profile bank account", () => {
+    test("404 — PATCH and DELETE /api/profile/bank-account are gone", async () => {
+      const patch = await api.patch(
         "/api/profile/bank-account",
-        validBank,
+        { bankName: "Zenith Bank", accountNumber: "2012345678", accountName: "Test Landlord" },
         token,
       );
-      expect(res.status).toBe(200);
-      expect(res.body.data.bankAccount.bankName).toBe("Zenith Bank");
-      expect(res.body.data.bankAccount.accountNumber).toBe("2012345678");
+      expect(patch.status).toBe(404);
+      const del = await api.delete("/api/profile/bank-account", token);
+      expect(del.status).toBe(404);
     });
 
-    test("200 — overwrites existing bank account", async () => {
-      await api.patch("/api/profile/bank-account", validBank, token);
-      const res = await api.patch(
-        "/api/profile/bank-account",
-        {
-          ...validBank,
-          bankName: "GTBank",
-          accountNumber: "0123456789",
-        },
-        token,
-      );
-      expect(res.status).toBe(200);
-      expect(res.body.data.bankAccount.bankName).toBe("GTBank");
-    });
-
-    test("400 — account number not 10 digits", async () => {
-      const res = await api.patch(
-        "/api/profile/bank-account",
-        {
-          ...validBank,
-          accountNumber: "12345",
-        },
-        token,
-      );
-      expect(res.status).toBe(400);
-      expect(res.body.message).toMatch(/10 digits/i);
-    });
-
-    test("400 — account number contains letters", async () => {
-      const res = await api.patch(
-        "/api/profile/bank-account",
-        {
-          ...validBank,
-          accountNumber: "201234ABCD",
-        },
-        token,
-      );
-      expect(res.status).toBe(400);
-    });
-
-    test("400 — missing bank name", async () => {
-      const { bankName, ...payload } = validBank;
-      const res = await api.patch("/api/profile/bank-account", payload, token);
-      expect(res.status).toBe(400);
-      expect(res.body.message).toMatch(/bank name/i);
-    });
-
-    test("400 — missing account name", async () => {
-      const { accountName, ...payload } = validBank;
-      const res = await api.patch("/api/profile/bank-account", payload, token);
-      expect(res.status).toBe(400);
-    });
-  });
-
-  // ── DELETE /api/profile/bank-account ─────────────────────────────────────────
-
-  describe("DELETE /api/profile/bank-account", () => {
-    test("200 — removes bank account", async () => {
-      await api.patch(
-        "/api/profile/bank-account",
-        {
-          bankName: "UBA",
-          accountNumber: "2012345678",
-          accountName: "Test",
-        },
-        token,
-      );
-      const res = await api.delete("/api/profile/bank-account", token);
-      expect(res.status).toBe(200);
-      expect(res.body.message).toMatch(/removed/i);
-    });
-
-    test("400 — no bank account to delete", async () => {
-      // Test landlords come with a bank account; this one has none.
-      await api.delete("/api/profile/bank-account", token);
-      const res = await api.delete("/api/profile/bank-account", token);
-      expect(res.status).toBe(400);
-      expect(res.body.message).toMatch(/no bank account/i);
+    test("the profile and /me no longer carry bankAccount", async () => {
+      const profile = await api.get("/api/profile", token);
+      expect(profile.status).toBe(200);
+      expect(JSON.stringify(profile.body)).not.toMatch(/bankAccount/);
+      const me = await api.get("/api/auth/me", token);
+      expect(JSON.stringify(me.body)).not.toMatch(/bankAccount/);
     });
   });
 

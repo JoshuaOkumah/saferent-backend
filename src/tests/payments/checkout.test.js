@@ -168,6 +168,12 @@ describe("reading payments", () => {
     const landlordView = await api.get(`/api/payments/${paid._id}`, stack.landlordToken);
     expect(landlordView.body.data.amounts).toMatchObject({ commission: 354167, landlordShare: 6729166, recovered: 0 });
     expect(landlordView.body.data.amounts.platformFee).toBeUndefined();
+    // Named for the ledger: tenant, unit and property.
+    expect(landlordView.body.data.tenant).toEqual({ _id: String(stack.tenant._id), firstName: stack.tenant.firstName, lastName: stack.tenant.lastName });
+    expect(landlordView.body.data.unit).toEqual({ _id: String(stack.unit._id), unitNumber: stack.unit.unitNumber });
+    expect(landlordView.body.data.property).toEqual({ _id: String(stack.property._id), name: stack.property.name });
+    // The tenant's own view doesn't carry them.
+    expect(tenantView.body.data.tenant).toBeUndefined();
   });
 
   test("GET /:id — someone else's payment is a 404", async () => {
@@ -183,6 +189,10 @@ describe("reading payments", () => {
     expect(res.status).toBe(200);
     expect(res.body.data).toHaveLength(1);
     expect(res.body.data[0]).toMatchObject({ amount: 70833.33, year: 2027, status: "paid" });
+    expect(res.body.data[0].tenant.firstName).toBe(stack.tenant.firstName);
+    expect(res.body.data[0].unit.unitNumber).toBe(stack.unit.unitNumber);
+    expect(res.body.data[0].property.name).toBe(stack.property.name);
+    expect(res.body.data[0].lease).toBe(String(stack.lease._id));
     expect(res.body.pagination.totalPages).toBe(1);
 
     expect((await api.get("/api/payments?status=paid&year=2026", stack.landlordToken)).body.data).toHaveLength(0);
@@ -199,6 +209,8 @@ describe("reading payments", () => {
     const res = await api.get(`/api/leases/${stack.lease._id}/payments`, stack.landlordToken);
     expect(res.status).toBe(200);
     expect(res.body.data[0].reference).toBe(paid.reference);
+    expect(res.body.data[0].tenant.lastName).toBe(stack.tenant.lastName);
+    expect(res.body.data[0].lease).toBe(String(stack.lease._id));
   });
 
   test("GET /:id/receipt — a PDF, only once paid", async () => {

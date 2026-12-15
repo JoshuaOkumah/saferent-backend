@@ -165,6 +165,22 @@ const recordDebt = async (payment, reason, amount, ctx, session) => {
 // ─── Views ────────────────────────────────────────────────────────────────────
 
 /** A payment as the API shows it; `role` decides what's visible. */
+// Names for the landlord's ledger, when the payment was read through
+// withNames(); a bare id otherwise (null for the property).
+const isDoc = (v) => Boolean(v && typeof v === "object" && v._id && !(v instanceof mongoose.Types.ObjectId));
+const tenantRef = (t) => (isDoc(t) ? { _id: t._id, firstName: t.firstName, lastName: t.lastName } : t);
+const unitRef = (u) => (isDoc(u) ? { _id: u._id, unitNumber: u.unitNumber } : u);
+const propertyRef = (lease) =>
+  isDoc(lease) && isDoc(lease.property) ? { _id: lease.property._id, name: lease.property.name } : null;
+
+/** Populate what the landlord and admin views name: tenant, unit and the lease's property. */
+const withNames = (docs) =>
+  Payment.populate(docs, [
+    { path: "tenant", select: "firstName lastName" },
+    { path: "unit", select: "unitNumber" },
+    { path: "lease", select: "property", populate: { path: "property", select: "name" } },
+  ]);
+
 const viewOf = (payment, role) => {
   const a = payment.amounts || {};
   const base = {
@@ -189,8 +205,9 @@ const viewOf = (payment, role) => {
   }
   return {
     ...base,
-    tenant: payment.tenant,
-    unit: payment.unit,
+    tenant: tenantRef(payment.tenant),
+    unit: unitRef(payment.unit),
+    property: propertyRef(payment.lease),
     paidOutAt: payment.paidOutAt,
     amounts: {
       instalment: a.instalment,
@@ -249,6 +266,7 @@ const listPayments = async (user, query) => {
     Payment.find(filter).sort({ period: -1, createdAt: -1 }).skip((page - 1) * limit).limit(limit),
     Payment.countDocuments(filter),
   ]);
+  if (user.role !== "tenant") await withNames(items);
   return { items: items.map((p) => viewOf(p, user.role)), total, page, limit };
 };
 
@@ -832,11 +850,40 @@ const refundPayment = async (paymentId, reason, ctx) => {
   return Payment.findById(claimed._id);
 };
 
+// ─── What a landlord owes ────────────────────────────────────────────────────
+
+/**
+ * A landlord's debts to RentSafe (refunds or lost disputes after their share
+ * was paid out), newest first, with what is still owed. Recovered from their
+ * next payments; `reserved` is held by open checkouts and still counts as owed.
+ */
+const debtSummary = async (landlordId) => {
+  const debts = await LandlordDebt.find({ landlord: landlordId }).sort({ createdAt: -1 });
+  const open = debts.filter((d) => d.status === "open");
+  return {
+    owed: open.reduce((sum, d) => sum + d.remaining, 0),
+    openCount: open.length,
+    debts: debts.map((d) => ({
+      _id: d._id,
+      reason: d.reason,
+      description: d.description,
+      amount: d.amount,
+      recovered: d.amount - d.remaining,
+      remaining: d.remaining,
+      status: d.status,
+      createdAt: d.createdAt,
+      settledAt: d.settledAt,
+    })),
+  };
+};
+
 module.exports = {
+  debtSummary,
   TRANSITIONS,
   canMove,
   transition,
   viewOf,
+  withNames,
   findPaymentForUser,
   listPayments,
   createCheckout,

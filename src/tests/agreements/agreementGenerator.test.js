@@ -194,19 +194,13 @@ const TERMS_XML = [
   runs("3.5 A ", "grace period of seven (7) days", " applies to each instalment due date. Failure to pay within 7 days of the due date shall constitute a late payment. Failure to pay within 21 days shall constitute a breach of Agreement."),
 ].join("");
 
-const fillTerms = ({ leaseOverrides = {}, propertyOverrides = {}, bankAccount } = {}) =>
+const fillTerms = ({ leaseOverrides = {}, propertyOverrides = {} } = {}) =>
   plain(
     applyPlaceholders(
       TERMS_XML,
       buildPlaceholders({
         lease: { ...lease(new Date(2027, 0, 1), new Date(2027, 11, 31)), rentDueDay: 5, ...leaseOverrides },
-        landlord: {
-          ...landlord,
-          bankAccount:
-            bankAccount === undefined
-              ? { bankName: "Zenith Bank", accountNumber: "2012345678", accountName: "Chukwuma Nwosu" }
-              : bankAccount,
-        },
+        landlord,
         tenant,
         property: { ...property, ...propertyOverrides },
         unit: { unitNumber: "Flat 3B", unitType: "2 Bedroom" },

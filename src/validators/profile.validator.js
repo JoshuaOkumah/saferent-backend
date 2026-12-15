@@ -16,17 +16,6 @@ const updateProfileRules = [
   body("address").optional().trim(),
 ];
 
-const bankAccountRules = [
-  body("bankName").trim().notEmpty().withMessage("Bank name is required"),
-  body("accountNumber")
-    .trim()
-    .notEmpty()
-    .withMessage("Account number is required")
-    .matches(/^\d{10}$/)
-    .withMessage("Account number must be exactly 10 digits"),
-  body("accountName").trim().notEmpty().withMessage("Account name is required"),
-];
-
 const changePasswordRules = [
   body("currentPassword")
     .notEmpty()
@@ -43,4 +32,4 @@ const changePasswordRules = [
     }),
 ];
 
-module.exports = { updateProfileRules, bankAccountRules, changePasswordRules };
+module.exports = { updateProfileRules, changePasswordRules };

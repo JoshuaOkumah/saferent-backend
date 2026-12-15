@@ -14,7 +14,6 @@ const sanitizeUser = (user) => ({
   isVerified: user.isVerified,
   accountStatus: user.accountStatus,
   profilePhoto: user.profilePhoto,
-  bankAccount: user.bankAccount,
   address: user.address,
   createdAt: user.createdAt,
 });
@@ -117,58 +116,6 @@ const deleteProfilePhoto = async (req, res) => {
   });
 };
 
-// ─── PATCH /api/profile/bank-account ─────────────────────────────────────────
-// Landlord sets or updates their bank account for Paystack manual payouts
-const updateBankAccount = async (req, res) => {
-  const { bankName, accountNumber, accountName } = req.body;
-
-  if (!bankName || !accountNumber || !accountName) {
-    throw new ApiError(
-      400,
-      "Bank name, account number, and account name are all required",
-    );
-  }
-
-  // Basic Nigerian account number validation — must be exactly 10 digits
-  if (!/^\d{10}$/.test(accountNumber)) {
-    throw new ApiError(400, "Account number must be exactly 10 digits");
-  }
-
-  const user = await User.findById(req.user.id);
-  if (!user) throw new ApiError(404, "User not found");
-
-  if (user.role !== "landlord" && user.role !== "admin") {
-    throw new ApiError(403, "Only landlords can add bank account details");
-  }
-
-  user.bankAccount = { bankName, accountNumber, accountName };
-  await user.save();
-
-  res.status(200).json({
-    success: true,
-    message: "Bank account details saved successfully",
-    data: { bankAccount: user.bankAccount },
-  });
-};
-
-// ─── DELETE /api/profile/bank-account ────────────────────────────────────────
-const deleteBankAccount = async (req, res) => {
-  const user = await User.findById(req.user.id);
-  if (!user) throw new ApiError(404, "User not found");
-
-  if (!user.bankAccount?.accountNumber) {
-    throw new ApiError(400, "No bank account details to remove");
-  }
-
-  user.bankAccount = null;
-  await user.save();
-
-  res.status(200).json({
-    success: true,
-    message: "Bank account details removed successfully",
-  });
-};
-
 // ─── PATCH /api/profile/change-password ──────────────────────────────────────
 // For logged-in landlords who want to change their password from settings
 const changePassword = async (req, res) => {
@@ -225,7 +172,5 @@ module.exports = {
   updateProfile,
   updateProfilePhoto,
   deleteProfilePhoto,
-  updateBankAccount,
-  deleteBankAccount,
   changePassword,
 };

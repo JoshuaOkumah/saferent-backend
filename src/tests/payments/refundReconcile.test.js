@@ -97,6 +97,18 @@ describe("POST /api/admin/payments/:id/refund", () => {
     const debt = await LandlordDebt.findOne({ sourcePayment: payment._id });
     expect(debt).toMatchObject({ reason: "refund", amount: 6729166, remaining: 6729166, status: "open" });
     expect(debt.description).toBe("refund for Flat 3B, Umuchima Court");
+    const owed = await api.get("/api/payments/debts", stack.landlordToken);
+    expect(owed.status).toBe(200);
+    expect(owed.body.data).toMatchObject({ owed: 6729166, openCount: 1 });
+    expect(owed.body.data.debts[0]).toMatchObject({
+      reason: "refund",
+      description: "refund for Flat 3B, Umuchima Court",
+      amount: 6729166,
+      recovered: 0,
+      remaining: 6729166,
+      status: "open",
+    });
+    expect((await api.get("/api/payments/debts", stack.tenantToken)).status).toBe(403);
 
     // Next month: at most half of the landlord's ₦67,291.66 share is recovered.
     const feb = await api.post("/api/payments/checkout", { leaseId: stack.lease._id, period: "2027-02-01" }, stack.tenantToken);
@@ -110,6 +122,10 @@ describe("POST /api/admin/payments/:id/refund", () => {
     const charge = bachs.pay(febPayment.bachsCheckoutId);
     await deliver(app, checkoutCompleted(febPayment, charge.chargeId));
     expect((await LandlordDebt.findById(debt._id)).remaining).toBe(6729166 - 3364583);
+    expect((await api.get("/api/payments/debts", stack.landlordToken)).body.data.debts[0]).toMatchObject({
+      recovered: 3364583,
+      remaining: 6729166 - 3364583,
+    });
 
     // The landlord's ledger shows it as a line item.
     const ledger = await api.get(`/api/payments/${febPayment._id}`, stack.landlordToken);
@@ -126,6 +142,9 @@ describe("POST /api/admin/payments/:id/refund", () => {
     const marCharge = bachs.pay(marPayment.bachsCheckoutId);
     await deliver(app, checkoutCompleted(marPayment, marCharge.chargeId));
     expect(await LandlordDebt.findById(debt._id)).toMatchObject({ remaining: 0, status: "settled" });
+    const settled = (await api.get("/api/payments/debts", stack.landlordToken)).body.data;
+    expect(settled).toMatchObject({ owed: 0, openCount: 0 });
+    expect(settled.debts[0]).toMatchObject({ status: "settled", recovered: 6729166, remaining: 0 });
   });
 
   test("a recovery reserved by a checkout that lapses is released", async () => {

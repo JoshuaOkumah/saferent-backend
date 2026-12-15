@@ -31,3 +31,10 @@ afterEach(async () => {
   const collections = mongoose.connection.collections;
   await Promise.all(Object.values(collections).map((c) => c.deleteMany({})));
 });
+
+// Close this file's connection so nothing keeps Jest alive. Each test file has
+// its own module registry, so its own mongoose connection; the replica set
+// itself is stopped by globalTeardown.
+afterAll(async () => {
+  await mongoose.disconnect();
+});

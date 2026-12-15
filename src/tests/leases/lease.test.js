@@ -79,12 +79,6 @@ describe("Lease Endpoints", () => {
       },
     );
 
-    test("the old profile bank account is no longer needed", async () => {
-      await require("../../../src/models/User").updateOne({ _id: landlord._id }, { $set: { bankAccount: null } });
-      const res = await api.post("/api/leases", leasePayload(), token);
-      expect(res.status).toBe(201);
-    });
-
     test("400 — Quarterly is not a payment frequency", async () => {
       const res = await api.post(
         "/api/leases",
