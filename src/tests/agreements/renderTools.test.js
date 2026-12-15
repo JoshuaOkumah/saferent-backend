@@ -2,11 +2,7 @@
 // LibreOffice where Windows installs it.
 const fs = require("fs");
 const AdmZip = require("adm-zip");
-const {
-  fillDocx,
-  libreOfficeCommand,
-  selectTemplate,
-} = require("../../../src/services/agreementGenerator.service");
+const { fillDocx, libreOfficeCommand, selectTemplate } = require("../../../src/services/agreementGenerator.service");
 
 describe("fillDocx", () => {
   it.each(["Monthly", "Biannually", "Annually"])(
@@ -41,9 +37,9 @@ describe("libreOfficeCommand", () => {
   const none = () => false;
 
   it("uses LIBREOFFICE_PATH when set", () => {
-    expect(
-      libreOfficeCommand({ env: { LIBREOFFICE_PATH: "/opt/lo/soffice" }, platform: "win32", exists: () => true }),
-    ).toBe("/opt/lo/soffice");
+    expect(libreOfficeCommand({ env: { LIBREOFFICE_PATH: "/opt/lo/soffice" }, platform: "win32", exists: () => true })).toBe(
+      "/opt/lo/soffice",
+    );
   });
 
   it("finds a standard Windows install", () => {

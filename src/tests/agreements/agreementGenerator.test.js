@@ -1,10 +1,7 @@
 const path = require("path");
 const AdmZip = require("adm-zip");
 // The agreement's dates must come from the lease, never from today's date.
-const {
-  buildPlaceholders,
-  applyPlaceholders,
-} = require("../../../src/services/agreementGenerator.service");
+const { buildPlaceholders, applyPlaceholders } = require("../../../src/services/agreementGenerator.service");
 
 const landlord = { _id: "landlord-1", name: "Chukwuma Nwosu" };
 const tenant = { _id: "tenant-1", firstName: "Adaeze", lastName: "Okafor" };
@@ -93,9 +90,7 @@ describe("agreement dates", () => {
 
 // Paragraphs as they appear in the monthly template's document.xml.
 const party = (heading, lines) =>
-  `<w:p><w:r><w:t>${heading}</w:t></w:r>${lines
-    .map((l) => `<w:r><w:br/><w:t>${l}</w:t></w:r>`)
-    .join("")}</w:p>`;
+  `<w:p><w:r><w:t>${heading}</w:t></w:r>${lines.map((l) => `<w:r><w:br/><w:t>${l}</w:t></w:r>`).join("")}</w:p>`;
 const PARTIES_XML =
   party("LANDLORD", [
     "Name: ______________________________________",
@@ -108,7 +103,7 @@ const PARTIES_XML =
   party("WITNESS 1", ["Name: ______________________", "Signature: ___________________"]);
 
 const RENT_XML =
-  "<w:p><w:r><w:t>₦______________</w:t></w:r><w:r><w:t xml:space=\"preserve\"> (_______________ Naira only), payable in equal monthly instalments of </w:t></w:r><w:r><w:t>₦______________</w:t></w:r><w:r><w:t xml:space=\"preserve\"> per month.</w:t></w:r></w:p>";
+  '<w:p><w:r><w:t>₦______________</w:t></w:r><w:r><w:t xml:space="preserve"> (_______________ Naira only), payable in equal monthly instalments of </w:t></w:r><w:r><w:t>₦______________</w:t></w:r><w:r><w:t xml:space="preserve"> per month.</w:t></w:r></w:p>';
 
 const generate = (xml, { leaseOverrides = {}, landlordOverrides = {} } = {}) =>
   applyPlaceholders(
@@ -173,8 +168,7 @@ describe("agreement amounts", () => {
 
 // ─── Premises, state, terms and the landlord's account ──────────────────────
 
-const runs = (...texts) =>
-  `<w:p>${texts.map((t) => `<w:r><w:t xml:space="preserve">${t}</w:t></w:r>`).join("")}</w:p>`;
+const runs = (...texts) => `<w:p>${texts.map((t) => `<w:r><w:t xml:space="preserve">${t}</w:t></w:r>`).join("")}</w:p>`;
 const plain = (xml) => paragraphs(xml).map((p) => text(p).replace(/\|/g, ""));
 
 const TERMS_XML = [
@@ -183,15 +177,30 @@ const TERMS_XML = [
   runs("RentSafe", " Property ID:", " _______________________________________________"),
   runs("3.2 Monthly rent shall be due on the ___ day of each calendar month, beginning on ________ 20__."),
   runs("3.2 ", "First Instalment", " is due on or before: ________ 20__", "Second Instalment", " is due on or before: ________ 20__"),
-  runs("3.3 ", "All payments shall be made exclusively through the ", "RentSafe", " platform", ", which pays them into the Landlord's verified payout account."),
-  runs("3.4 A seven (7) day advance reminder and a three (3) day final reminder shall be automatically issued by RentSafe before each monthly payment falls due."),
+  runs(
+    "3.3 ",
+    "All payments shall be made exclusively through the ",
+    "RentSafe",
+    " platform",
+    ", which pays them into the Landlord's verified payout account.",
+  ),
+  runs(
+    "3.4 A seven (7) day advance reminder and a three (3) day final reminder shall be automatically issued by RentSafe before each monthly payment falls due.",
+  ),
   runs("4.4 Such conduct is a criminal offence under the ", "__________", " State Tenancy Law."),
   runs("6.2 The Tenant is responsible for minor internal repairs and maintenance not exceeding ₦________ in value."),
-  runs("Stage 2 — Mediation:", " either party may refer the matter to the Lagos State Real Estate Transaction Department (or equivalent state body) for mediation."),
+  runs(
+    "Stage 2 — Mediation:",
+    " either party may refer the matter to the Lagos State Real Estate Transaction Department (or equivalent state body) for mediation.",
+  ),
   runs("10.3 the applicable tenancy laws of ________ State."),
   // 3.5 as the monthly and bi-annual templates split it: the period is bold.
   runs("3.5 Payment must be received on or before the due date. A ", "grace period of five (5) days", " applies."),
-  runs("3.5 A ", "grace period of seven (7) days", " applies to each instalment due date. Failure to pay within 7 days of the due date shall constitute a late payment. Failure to pay within 21 days shall constitute a breach of Agreement."),
+  runs(
+    "3.5 A ",
+    "grace period of seven (7) days",
+    " applies to each instalment due date. Failure to pay within 7 days of the due date shall constitute a late payment. Failure to pay within 21 days shall constitute a breach of Agreement.",
+  ),
 ].join("");
 
 const fillTerms = ({ leaseOverrides = {}, propertyOverrides = {} } = {}) =>
@@ -218,9 +227,7 @@ describe("agreement premises, state and terms", () => {
   });
 
   test("monthly: the due day and the first due date on or after the start", () => {
-    expect(fillTerms()[3]).toBe(
-      "3.2 Monthly rent shall be due on the 5th day of each calendar month, beginning on 5th January 2027.",
-    );
+    expect(fillTerms()[3]).toBe("3.2 Monthly rent shall be due on the 5th day of each calendar month, beginning on 5th January 2027.");
     // Starting after the due day: the first due date is next month's.
     const later = fillTerms({ leaseOverrides: { startDate: new Date(2027, 0, 10) } })[3];
     expect(later).toContain("beginning on 5th February 2027");

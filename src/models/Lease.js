@@ -9,13 +9,7 @@ const leaseDocumentSchema = new mongoose.Schema(
     name: { type: String, required: true },
     docType: {
       type: String,
-      enum: [
-        "Signed Agreement",
-        "Terms",
-        "Inventory Checklist",
-        "Inspection Report",
-        "Other",
-      ],
+      enum: ["Signed Agreement", "Terms", "Inventory Checklist", "Inspection Report", "Other"],
       default: "Other",
     },
     uploadedAt: { type: Date, default: Date.now },
@@ -110,15 +104,7 @@ const leaseSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: [
-        "Draft",
-        "Pending",
-        "Active",
-        "Expired",
-        "Terminated",
-        "Cancelled",
-        "Renewed",
-      ],
+      enum: ["Draft", "Pending", "Active", "Expired", "Terminated", "Cancelled", "Renewed"],
       default: "Active",
     },
     // If this lease was renewed, point to the new lease
@@ -164,8 +150,20 @@ const leaseSchema = new mongoose.Schema(
     timestamps: true,
     // The amounts in words, exactly as the agreement prints them. Output
     // keeps "_id" only: the "id" virtual stays usable in code.
-    toJSON: { virtuals: true, transform: (doc, ret) => { delete ret.id; return ret; } },
-    toObject: { virtuals: true, transform: (doc, ret) => { delete ret.id; return ret; } },
+    toJSON: {
+      virtuals: true,
+      transform: (doc, ret) => {
+        delete ret.id;
+        return ret;
+      },
+    },
+    toObject: {
+      virtuals: true,
+      transform: (doc, ret) => {
+        delete ret.id;
+        return ret;
+      },
+    },
   },
 );
 

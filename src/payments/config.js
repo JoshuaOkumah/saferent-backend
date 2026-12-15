@@ -18,7 +18,9 @@ const KEY_PREFIX = { sandbox: "sk_sandbox_", live: "sk_live_" };
  * Bachs fails with 503), so the rest of the app can run without them.
  */
 const loadPaymentsConfig = (env = process.env) => {
-  const bachsEnv = String(env.BACHS_ENV || "sandbox").trim().toLowerCase();
+  const bachsEnv = String(env.BACHS_ENV || "sandbox")
+    .trim()
+    .toLowerCase();
   if (!BASE_URLS[bachsEnv]) {
     throw new Error('BACHS_ENV must be "sandbox" or "live"');
   }
@@ -38,7 +40,10 @@ const loadPaymentsConfig = (env = process.env) => {
     baseUrl: BASE_URLS[bachsEnv],
     secretKey,
     webhookSecret: env.BACHS_WEBHOOK_SECRET || "",
-    cardsEnabled: String(env.PAYMENTS_CARDS_ENABLED || "false").trim().toLowerCase() === "true",
+    cardsEnabled:
+      String(env.PAYMENTS_CARDS_ENABLED || "false")
+        .trim()
+        .toLowerCase() === "true",
     // Bachs refuses localhost return URLs; set PAYMENTS_RETURN_URL to a public
     // address (e.g. a tunnel to the frontend) when testing against the sandbox.
     returnUrl: (env.PAYMENTS_RETURN_URL || clientUrl).replace(/\/+$/, ""),

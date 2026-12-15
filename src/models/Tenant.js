@@ -27,14 +27,7 @@ const tenantDocumentSchema = new mongoose.Schema(
     name: { type: String, required: true },
     docType: {
       type: String,
-      enum: [
-        "Passport",
-        "ID",
-        "Proof of Employment",
-        "Utility Bill",
-        "Guarantor Letter",
-        "Other",
-      ],
+      enum: ["Passport", "ID", "Proof of Employment", "Utility Bill", "Guarantor Letter", "Other"],
       default: "Other",
     },
     uploadedAt: { type: Date, default: Date.now },
@@ -123,14 +116,7 @@ const tenantSchema = new mongoose.Schema(
     },
     governmentIdType: {
       type: String,
-      enum: [
-        "Passport",
-        "Driver's Licence",
-        "National ID",
-        "Residence Permit",
-        "Other",
-        null,
-      ],
+      enum: ["Passport", "Driver's Licence", "National ID", "Residence Permit", "Other", null],
       default: null,
     },
     governmentIdNumber: {
@@ -161,13 +147,7 @@ const tenantSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: [
-        "Active",
-        "Former",
-        "Blacklisted",
-        "Archived",
-        "Pending Activation",
-      ],
+      enum: ["Active", "Former", "Blacklisted", "Archived", "Pending Activation"],
       default: "Pending Activation", // until invite is accepted
     },
   },

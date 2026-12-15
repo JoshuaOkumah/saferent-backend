@@ -2,26 +2,11 @@ const { body } = require("express-validator");
 
 // Fields a tenant is allowed to update on themselves
 const tenantSelfUpdateRules = [
-  body("firstName")
-    .optional()
-    .trim()
-    .notEmpty()
-    .withMessage("First name cannot be empty"),
-  body("lastName")
-    .optional()
-    .trim()
-    .notEmpty()
-    .withMessage("Last name cannot be empty"),
-  body("phone")
-    .optional()
-    .trim()
-    .notEmpty()
-    .withMessage("Phone number cannot be empty"),
+  body("firstName").optional().trim().notEmpty().withMessage("First name cannot be empty"),
+  body("lastName").optional().trim().notEmpty().withMessage("Last name cannot be empty"),
+  body("phone").optional().trim().notEmpty().withMessage("Phone number cannot be empty"),
   body("alternatePhone").optional().trim(),
-  body("gender")
-    .optional()
-    .isIn(["Male", "Female", "Other", "Prefer not to say"])
-    .withMessage("Invalid gender value"),
+  body("gender").optional().isIn(["Male", "Female", "Other", "Prefer not to say"]).withMessage("Invalid gender value"),
   body("dateOfBirth")
     .optional()
     .isISO8601()
@@ -33,11 +18,7 @@ const tenantSelfUpdateRules = [
       if (dob > minAge) throw new Error("You must be at least 18 years old");
       return true;
     }),
-  body("nationality")
-    .optional()
-    .trim()
-    .notEmpty()
-    .withMessage("Nationality cannot be empty"),
+  body("nationality").optional().trim().notEmpty().withMessage("Nationality cannot be empty"),
   body("occupation").optional().trim(),
   body("employer").optional().trim(),
   body("workAddress").optional().trim(),
@@ -46,42 +27,27 @@ const tenantSelfUpdateRules = [
   body("emergencyContact.relationship").optional().trim(),
   body("governmentIdType")
     .optional()
-    .isIn([
-      "Passport",
-      "Driver's Licence",
-      "National ID",
-      "Residence Permit",
-      "Other",
-    ])
+    .isIn(["Passport", "Driver's Licence", "National ID", "Residence Permit", "Other"])
     .withMessage("Invalid government ID type"),
   body("governmentIdNumber").optional().trim(),
 
   // Block any fields tenants are not allowed to touch
   body("notes").not().exists().withMessage("You are not allowed to edit notes"),
-  body("internalNotes")
-    .not()
-    .exists()
-    .withMessage("You are not allowed to edit internal notes"),
-  body("status")
-    .not()
-    .exists()
-    .withMessage("You are not allowed to change your status"),
+  body("internalNotes").not().exists().withMessage("You are not allowed to edit internal notes"),
+  body("status").not().exists().withMessage("You are not allowed to change your status"),
   body("owner").not().exists().withMessage("Not allowed"),
   body("userAccount").not().exists().withMessage("Not allowed"),
   body("createdBy").not().exists().withMessage("Not allowed"),
 ];
 
 const tenantPasswordChangeRules = [
-  body("currentPassword")
-    .notEmpty()
-    .withMessage("Current password is required"),
+  body("currentPassword").notEmpty().withMessage("Current password is required"),
   body("newPassword").notEmpty().withMessage("New password is required"),
   body("confirmPassword")
     .notEmpty()
     .withMessage("Confirm password is required")
     .custom((val, { req }) => {
-      if (val !== req.body.newPassword)
-        throw new Error("Passwords do not match");
+      if (val !== req.body.newPassword) throw new Error("Passwords do not match");
       return true;
     }),
 ];

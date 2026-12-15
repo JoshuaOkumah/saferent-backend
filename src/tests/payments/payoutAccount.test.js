@@ -17,12 +17,21 @@ let token;
 
 const sentTo = (to) => transporter.sendMail.mock.calls.filter(([m]) => m.to === to).map(([m]) => m);
 const account = () => PayoutAccount.findOne({ landlord: landlord._id });
-const approved = (accountId, destinationId) => event("payout_destination.approved", { destination_id: destinationId }, { account: accountId });
+const approved = (accountId, destinationId) =>
+  event("payout_destination.approved", { destination_id: destinationId }, { account: accountId });
 
 beforeEach(async () => {
   bachs = createFakeBachs();
   ({ landlord, token } = await getLandlordWithToken({ name: "Chukwuma Nwosu", payoutAccount: null }));
-  await User.create({ name: "Ops Admin", email: "admin@rentsafe.test", phone: "08000000009", password: "Admin@Test1", role: "admin", isVerified: true, accountStatus: "Active" });
+  await User.create({
+    name: "Ops Admin",
+    email: "admin@rentsafe.test",
+    phone: "08000000009",
+    password: "Admin@Test1",
+    role: "admin",
+    isVerified: true,
+    accountStatus: "Active",
+  });
 });
 
 /** Setup → Bachs page → destination approved. Returns the Bachs account id. */
@@ -66,7 +75,15 @@ describe("setting up a payout account", () => {
   });
 
   test("tenants have no payout account", async () => {
-    const tenant = await User.create({ name: "T", email: "t@test.com", phone: "08000000002", password: "Tenant@Test1", role: "tenant", isVerified: true, accountStatus: "Active" });
+    const tenant = await User.create({
+      name: "T",
+      email: "t@test.com",
+      phone: "08000000002",
+      password: "Tenant@Test1",
+      role: "tenant",
+      isVerified: true,
+      accountStatus: "Active",
+    });
     const { getTokenForUser } = require("../helpers/auth");
     expect((await api.post("/api/payments/payout-account/setup", {}, getTokenForUser(tenant))).status).toBe(403);
   });
@@ -74,11 +91,20 @@ describe("setting up a payout account", () => {
 
 describe("the bank name check", () => {
   test("a matching name waits for the landlord's confirmation, then verifies and starts daily payouts", async () => {
-    const { bachsAccountId, destinationId, hook } = await setUpWithBank({ accountName: "NWOSU CHUKWUMA", bankName: "Guaranty Trust Bank", last4: "1234" });
+    const { bachsAccountId, destinationId, hook } = await setUpWithBank({
+      accountName: "NWOSU CHUKWUMA",
+      bankName: "Guaranty Trust Bank",
+      last4: "1234",
+    });
     expect(hook.body.result).toBe("checked: match");
 
     const view = (await api.get("/api/payments/payout-account", token)).body.data;
-    expect(view).toMatchObject({ status: "awaiting_confirmation", accountName: "NWOSU CHUKWUMA", bankName: "Guaranty Trust Bank", last4: "1234" });
+    expect(view).toMatchObject({
+      status: "awaiting_confirmation",
+      accountName: "NWOSU CHUKWUMA",
+      bankName: "Guaranty Trust Bank",
+      last4: "1234",
+    });
     expect(JSON.stringify(view)).not.toMatch(/acct_|pd_/);
 
     // Not verified yet: no tenants, leases or renewals.
@@ -177,7 +203,9 @@ describe("changing the payout bank", () => {
     expect(req.status).toBe(200);
     const code = codeFromEmail();
 
-    expect((await api.post("/api/payments/payout-account/change/confirm", { code: code === "000000" ? "111111" : "000000" }, token)).status).toBe(400);
+    expect(
+      (await api.post("/api/payments/payout-account/change/confirm", { code: code === "000000" ? "111111" : "000000" }, token)).status,
+    ).toBe(400);
     const before = Date.now();
     const res = await api.post("/api/payments/payout-account/change/confirm", { code }, token);
     expect(res.status).toBe(200);
@@ -216,7 +244,15 @@ describe("restoring daily payouts (hourly)", () => {
 
   test("only verified accounts on manual past their hold; never name_mismatch or disabled", async () => {
     const make = async (name, fields) => {
-      const u = await User.create({ name, email: `${name.replace(/\s/g, "").toLowerCase()}@test.com`, phone: "08000000003", password: "Landlord@Test1", role: "landlord", isVerified: true, accountStatus: "Active" });
+      const u = await User.create({
+        name,
+        email: `${name.replace(/\s/g, "").toLowerCase()}@test.com`,
+        phone: "08000000003",
+        password: "Landlord@Test1",
+        role: "landlord",
+        isVerified: true,
+        accountStatus: "Active",
+      });
       return createPayoutAccount(u._id, { payoutSchedule: "manual", ...fields });
     };
     const ready = await make("Ready Landlord", { status: "verified", payoutsHeldUntil: past });
@@ -230,7 +266,10 @@ describe("restoring daily payouts (hourly)", () => {
     const result = await runHourly();
     expect(result.payoutsRestored).toBe(2);
 
-    const daily = bachs.state.schedules.filter((s) => s.mode === "daily").map((s) => s.accountId).sort();
+    const daily = bachs.state.schedules
+      .filter((s) => s.mode === "daily")
+      .map((s) => s.accountId)
+      .sort();
     expect(daily).toEqual([ready.bachsAccountId, neverHeld.bachsAccountId].sort());
     for (const a of [stillHeld, mismatch, disabled, pending, awaiting]) {
       expect((await PayoutAccount.findById(a._id)).payoutSchedule).toBe("manual");

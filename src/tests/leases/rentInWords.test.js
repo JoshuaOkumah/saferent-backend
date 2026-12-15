@@ -14,10 +14,7 @@ describe("Rent in words on the lease API", () => {
 
   beforeEach(async () => {
     stack = await createFullStack();
-    await Lease.updateOne(
-      { _id: stack.lease._id },
-      { $set: { rentAmount: 850000, paymentFrequency: "Monthly" } },
-    );
+    await Lease.updateOne({ _id: stack.lease._id }, { $set: { rentAmount: 850000, paymentFrequency: "Monthly" } });
   });
 
   const RENT = "Eight Hundred and Fifty Thousand Naira Only";

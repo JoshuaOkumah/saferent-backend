@@ -29,11 +29,7 @@ describe("Lease renewal agreements", () => {
   });
 
   const renew = (body = {}) =>
-    api.post(
-      `/api/leases/${lease._id}/renew`,
-      { startDate: "2027-07-01", endDate: "2028-06-30", rentAmount: 550000, ...body },
-      token,
-    );
+    api.post(`/api/leases/${lease._id}/renew`, { startDate: "2027-07-01", endDate: "2028-06-30", rentAmount: 550000, ...body }, token);
   const sign = (leaseId, role) =>
     api.patch(
       `/api/agreements/${leaseId}/${role}-sign`,

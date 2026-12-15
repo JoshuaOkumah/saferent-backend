@@ -1,18 +1,8 @@
 require("../helpers/mocks");
 const { api } = require("../helpers/request");
 const { setupTestDB } = require("../helpers/db");
-const {
-  getLandlordWithToken,
-  createOtherLandlord,
-} = require("../helpers/auth");
-const {
-  createProperty,
-  createUnit,
-  createTenant,
-  createLease,
-  createActiveLease,
-  createAgreement,
-} = require("../factories");
+const { getLandlordWithToken, createOtherLandlord } = require("../helpers/auth");
+const { createProperty, createUnit, createTenant, createLease, createActiveLease, createAgreement } = require("../factories");
 const Lease = require("../../../src/models/Lease");
 const Unit = require("../../../src/models/Unit");
 const Tenant = require("../../../src/models/Tenant");
@@ -80,11 +70,7 @@ describe("Lease Endpoints", () => {
     );
 
     test("400 — Quarterly is not a payment frequency", async () => {
-      const res = await api.post(
-        "/api/leases",
-        { ...leasePayload(), paymentFrequency: "Quarterly" },
-        token,
-      );
+      const res = await api.post("/api/leases", { ...leasePayload(), paymentFrequency: "Quarterly" }, token);
       expect(res.status).toBe(400);
     });
 
@@ -310,11 +296,7 @@ describe("Lease Endpoints", () => {
     test("200 — filter by tenantId", async () => {
       const res = await api.get(`/api/leases?tenantId=${tenant._id}`, token);
       expect(res.status).toBe(200);
-      expect(
-        res.body.data.every(
-          (l) => l.tenant._id.toString() === tenant._id.toString(),
-        ),
-      ).toBe(true);
+      expect(res.body.data.every((l) => l.tenant._id.toString() === tenant._id.toString())).toBe(true);
     });
 
     test("landlord only sees their own leases", async () => {
@@ -326,12 +308,7 @@ describe("Lease Endpoints", () => {
       const otherTenant = await createTenant(other._id, {
         email: "otherlt@test.com",
       });
-      await createLease(
-        otherTenant._id,
-        otherProp._id,
-        otherUnit._id,
-        other._id,
-      );
+      await createLease(otherTenant._id, otherProp._id, otherUnit._id, other._id);
 
       const res = await api.get("/api/leases", token);
       res.body.data.forEach((l) => {
@@ -376,12 +353,7 @@ describe("Lease Endpoints", () => {
 
   describe("GET /api/leases/:id", () => {
     test("200 — returns populated lease detail", async () => {
-      const lease = await createLease(
-        tenant._id,
-        property._id,
-        unit._id,
-        landlord._id,
-      );
+      const lease = await createLease(tenant._id, property._id, unit._id, landlord._id);
       const res = await api.get(`/api/leases/${lease._id}`, token);
       expect(res.status).toBe(200);
       expect(res.body.data._id.toString()).toBe(lease._id.toString());
@@ -400,42 +372,23 @@ describe("Lease Endpoints", () => {
     });
 
     test("200 — admin can read any lease and its payments (read-only)", async () => {
-      const lease = await createLease(
-        tenant._id,
-        property._id,
-        unit._id,
-        landlord._id,
-      );
+      const lease = await createLease(tenant._id, property._id, unit._id, landlord._id);
       const { token: adminToken } = await getLandlordWithToken({
         email: "leaseadmin@test.com",
         phone: "08055556666",
         role: "admin",
       });
       expect((await api.get(`/api/leases/${lease._id}`, adminToken)).status).toBe(200);
-      expect(
-        (await api.get(`/api/leases/${lease._id}/payments`, adminToken)).status,
-      ).toBe(200);
-      const cancel = await api.patch(
-        `/api/leases/${lease._id}/cancel`,
-        {},
-        adminToken,
-      );
+      expect((await api.get(`/api/leases/${lease._id}/payments`, adminToken)).status).toBe(200);
+      const cancel = await api.patch(`/api/leases/${lease._id}/cancel`, {}, adminToken);
       expect(cancel.status).toBe(404);
     });
 
     test("404 — other landlord cannot read a lease's payments", async () => {
-      const lease = await createLease(
-        tenant._id,
-        property._id,
-        unit._id,
-        landlord._id,
-      );
+      const lease = await createLease(tenant._id, property._id, unit._id, landlord._id);
       const other = await createOtherLandlord({ email: "crosspay@test.com" });
       const { getTokenForUser } = require("../helpers/auth");
-      const res = await api.get(
-        `/api/leases/${lease._id}/payments`,
-        getTokenForUser(other),
-      );
+      const res = await api.get(`/api/leases/${lease._id}/payments`, getTokenForUser(other));
       expect(res.status).toBe(404);
     });
 
@@ -449,17 +402,8 @@ describe("Lease Endpoints", () => {
 
   describe("PATCH /api/leases/:id/terminate", () => {
     test("200 — terminates active lease, frees unit, marks tenant Former", async () => {
-      const lease = await createActiveLease(
-        tenant._id,
-        property._id,
-        unit._id,
-        landlord._id,
-      );
-      const res = await api.patch(
-        `/api/leases/${lease._id}/terminate`,
-        { reason: "Tenant relocated" },
-        token,
-      );
+      const lease = await createActiveLease(tenant._id, property._id, unit._id, landlord._id);
+      const res = await api.patch(`/api/leases/${lease._id}/terminate`, { reason: "Tenant relocated" }, token);
       expect(res.status).toBe(200);
 
       const [updatedLease, updatedUnit, updatedTenant] = await Promise.all([
@@ -474,56 +418,27 @@ describe("Lease Endpoints", () => {
     });
 
     test("200 — terminates pending lease, unit stays vacant", async () => {
-      const lease = await createLease(
-        tenant._id,
-        property._id,
-        unit._id,
-        landlord._id,
-      );
-      const res = await api.patch(
-        `/api/leases/${lease._id}/terminate`,
-        {},
-        token,
-      );
+      const lease = await createLease(tenant._id, property._id, unit._id, landlord._id);
+      const res = await api.patch(`/api/leases/${lease._id}/terminate`, {}, token);
       expect(res.status).toBe(200);
       const updatedUnit = await Unit.findById(unit._id);
       expect(updatedUnit.status).toBe("Vacant");
     });
 
     test("400 — cannot terminate already terminated lease", async () => {
-      const lease = await createLease(
-        tenant._id,
-        property._id,
-        unit._id,
-        landlord._id,
-        {
-          status: "Terminated",
-        },
-      );
-      const res = await api.patch(
-        `/api/leases/${lease._id}/terminate`,
-        {},
-        token,
-      );
+      const lease = await createLease(tenant._id, property._id, unit._id, landlord._id, {
+        status: "Terminated",
+      });
+      const res = await api.patch(`/api/leases/${lease._id}/terminate`, {}, token);
       expect(res.status).toBe(400);
       expect(res.body.message).toMatch(/cannot terminate/i);
     });
 
     test("400 — cannot terminate expired lease", async () => {
-      const lease = await createLease(
-        tenant._id,
-        property._id,
-        unit._id,
-        landlord._id,
-        {
-          status: "Expired",
-        },
-      );
-      const res = await api.patch(
-        `/api/leases/${lease._id}/terminate`,
-        {},
-        token,
-      );
+      const lease = await createLease(tenant._id, property._id, unit._id, landlord._id, {
+        status: "Expired",
+      });
+      const res = await api.patch(`/api/leases/${lease._id}/terminate`, {}, token);
       expect(res.status).toBe(400);
     });
 
@@ -537,11 +452,7 @@ describe("Lease Endpoints", () => {
       const lease = await createLease(ot._id, op._id, ou._id, other._id, {
         status: "Active",
       });
-      const res = await api.patch(
-        `/api/leases/${lease._id}/terminate`,
-        {},
-        token,
-      );
+      const res = await api.patch(`/api/leases/${lease._id}/terminate`, {}, token);
       expect(res.status).toBe(404);
     });
   });
@@ -551,12 +462,7 @@ describe("Lease Endpoints", () => {
   describe("POST /api/leases/:id/renew", () => {
     // Signing and activation: src/tests/leases/renewal.test.js.
     test("201 — renews active lease with new dates, pending its agreement", async () => {
-      const lease = await createActiveLease(
-        tenant._id,
-        property._id,
-        unit._id,
-        landlord._id,
-      );
+      const lease = await createActiveLease(tenant._id, property._id, unit._id, landlord._id);
       const res = await api.post(
         `/api/leases/${lease._id}/renew`,
         {
@@ -572,12 +478,7 @@ describe("Lease Endpoints", () => {
     });
 
     test("old lease stays Active until the renewal is signed", async () => {
-      const lease = await createActiveLease(
-        tenant._id,
-        property._id,
-        unit._id,
-        landlord._id,
-      );
+      const lease = await createActiveLease(tenant._id, property._id, unit._id, landlord._id);
       await api.post(
         `/api/leases/${lease._id}/renew`,
         {
@@ -593,12 +494,7 @@ describe("Lease Endpoints", () => {
     });
 
     test("new lease has renewedFrom pointing to old lease", async () => {
-      const lease = await createActiveLease(
-        tenant._id,
-        property._id,
-        unit._id,
-        landlord._id,
-      );
+      const lease = await createActiveLease(tenant._id, property._id, unit._id, landlord._id);
       const res = await api.post(
         `/api/leases/${lease._id}/renew`,
         {
@@ -613,15 +509,9 @@ describe("Lease Endpoints", () => {
     });
 
     test("400 — cannot renew terminated lease", async () => {
-      const lease = await createLease(
-        tenant._id,
-        property._id,
-        unit._id,
-        landlord._id,
-        {
-          status: "Terminated",
-        },
-      );
+      const lease = await createLease(tenant._id, property._id, unit._id, landlord._id, {
+        status: "Terminated",
+      });
       const res = await api.post(
         `/api/leases/${lease._id}/renew`,
         {
@@ -636,12 +526,7 @@ describe("Lease Endpoints", () => {
     });
 
     test("400 — end date before start date", async () => {
-      const lease = await createActiveLease(
-        tenant._id,
-        property._id,
-        unit._id,
-        landlord._id,
-      );
+      const lease = await createActiveLease(tenant._id, property._id, unit._id, landlord._id);
       const res = await api.post(
         `/api/leases/${lease._id}/renew`,
         {
@@ -655,12 +540,7 @@ describe("Lease Endpoints", () => {
     });
 
     test("400 — missing required fields", async () => {
-      const lease = await createActiveLease(
-        tenant._id,
-        property._id,
-        unit._id,
-        landlord._id,
-      );
+      const lease = await createActiveLease(tenant._id, property._id, unit._id, landlord._id);
       const res = await api.post(
         `/api/leases/${lease._id}/renew`,
         {
@@ -676,12 +556,7 @@ describe("Lease Endpoints", () => {
 
   describe("PATCH /api/leases/:id/cancel", () => {
     test("200 — cancels pending lease", async () => {
-      const lease = await createLease(
-        tenant._id,
-        property._id,
-        unit._id,
-        landlord._id,
-      );
+      const lease = await createLease(tenant._id, property._id, unit._id, landlord._id);
       const res = await api.patch(`/api/leases/${lease._id}/cancel`, {}, token);
       expect(res.status).toBe(200);
       const updated = await Lease.findById(lease._id);
@@ -689,24 +564,14 @@ describe("Lease Endpoints", () => {
     });
 
     test("400 — cannot cancel active lease — use terminate", async () => {
-      const lease = await createActiveLease(
-        tenant._id,
-        property._id,
-        unit._id,
-        landlord._id,
-      );
+      const lease = await createActiveLease(tenant._id, property._id, unit._id, landlord._id);
       const res = await api.patch(`/api/leases/${lease._id}/cancel`, {}, token);
       expect(res.status).toBe(400);
       expect(res.body.message).toMatch(/terminate/i);
     });
 
     test("unit stays vacant after pending lease is cancelled", async () => {
-      const lease = await createLease(
-        tenant._id,
-        property._id,
-        unit._id,
-        landlord._id,
-      );
+      const lease = await createLease(tenant._id, property._id, unit._id, landlord._id);
       await api.patch(`/api/leases/${lease._id}/cancel`, {}, token);
       const updatedUnit = await Unit.findById(unit._id);
       expect(updatedUnit.status).toBe("Vacant");

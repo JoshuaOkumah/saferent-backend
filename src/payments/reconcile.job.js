@@ -81,7 +81,8 @@ const runDaily = async (now = new Date()) => {
       );
       for (const p of remote) {
         const mine = ours.get(p.payoutId);
-        if (["completed", "failed"].includes(p.status) && !mine) differences.push(`payout ${p.payoutId} (${p.status}) has no webhook record`);
+        if (["completed", "failed"].includes(p.status) && !mine)
+          differences.push(`payout ${p.payoutId} (${p.status}) has no webhook record`);
         else if (mine && ["completed", "failed"].includes(p.status) && mine.status !== p.status) {
           differences.push(`payout ${p.payoutId}: ${mine.status} here, ${p.status} at Bachs`);
         }

@@ -27,7 +27,16 @@ const paymentAuditSchema = new mongoose.Schema(
   { timestamps: true },
 );
 
-for (const op of ["updateOne", "updateMany", "findOneAndUpdate", "findOneAndReplace", "replaceOne", "deleteOne", "deleteMany", "findOneAndDelete"]) {
+for (const op of [
+  "updateOne",
+  "updateMany",
+  "findOneAndUpdate",
+  "findOneAndReplace",
+  "replaceOne",
+  "deleteOne",
+  "deleteMany",
+  "findOneAndDelete",
+]) {
   paymentAuditSchema.pre(op, function () {
     throw new Error(IMMUTABLE);
   });

@@ -1,11 +1,7 @@
 const User = require("../models/User");
 const { generateToken } = require("../utils/jwt");
 const { generateOTP, hashOTP, verifyOTP } = require("../utils/otp");
-const {
-  sendEmail,
-  verificationEmailHTML,
-  passwordResetEmailHTML,
-} = require("../utils/sendEmail");
+const { sendEmail, verificationEmailHTML, passwordResetEmailHTML } = require("../utils/sendEmail");
 const validatePassword = require("../utils/validatePassword");
 const ApiError = require("../utils/ApiError");
 const { OAuth2Client } = require("google-auth-library");
@@ -77,8 +73,7 @@ const register = async (req, res) => {
 
   res.status(201).json({
     success: true,
-    message:
-      "Account created. A verification code has been sent to your email.",
+    message: "Account created. A verification code has been sent to your email.",
     email: user.email,
   });
 };
@@ -91,9 +86,7 @@ const verifyEmail = async (req, res) => {
     throw new ApiError(400, "Email and OTP are required");
   }
 
-  const user = await User.findOne({ email }).select(
-    "+emailVerificationOtpHash +failedLoginAttempts",
-  );
+  const user = await User.findOne({ email }).select("+emailVerificationOtpHash +failedLoginAttempts");
 
   if (!user) {
     throw new ApiError(404, "No account found with this email");
@@ -104,17 +97,11 @@ const verifyEmail = async (req, res) => {
   }
 
   if (!user.emailVerificationOtpHash || !user.emailVerificationExpiry) {
-    throw new ApiError(
-      400,
-      "No verification code found. Please register again.",
-    );
+    throw new ApiError(400, "No verification code found. Please register again.");
   }
 
   if (user.emailVerificationExpiry < Date.now()) {
-    throw new ApiError(
-      400,
-      "Verification code has expired. Please request a new one.",
-    );
+    throw new ApiError(400, "Verification code has expired. Please request a new one.");
   }
 
   const isMatch = await verifyOTP(otp, user.emailVerificationOtpHash);
@@ -144,13 +131,10 @@ const resendVerification = async (req, res) => {
 
   if (!email) throw new ApiError(400, "Email is required");
 
-  const user = await User.findOne({ email }).select(
-    "+emailVerificationOtpHash",
-  );
+  const user = await User.findOne({ email }).select("+emailVerificationOtpHash");
 
   if (!user) throw new ApiError(404, "No account found with this email");
-  if (user.isVerified)
-    throw new ApiError(400, "This account is already verified");
+  if (user.isVerified) throw new ApiError(400, "This account is already verified");
 
   const otp = generateOTP();
   const otpHash = await hashOTP(otp);
@@ -179,9 +163,7 @@ const login = async (req, res) => {
     throw new ApiError(400, "Email and password are required");
   }
 
-  const user = await User.findOne({ email }).select(
-    "+password +failedLoginAttempts +lockUntil",
-  );
+  const user = await User.findOne({ email }).select("+password +failedLoginAttempts +lockUntil");
 
   console.log("USER FOUND:", !!user);
 
@@ -198,10 +180,7 @@ const login = async (req, res) => {
   // Check account lock
   if (user.isLocked()) {
     const minutesLeft = Math.ceil((user.lockUntil - Date.now()) / 60000);
-    throw new ApiError(
-      423,
-      `Account is temporarily locked. Try again in ${minutesLeft} minute(s).`,
-    );
+    throw new ApiError(423, `Account is temporarily locked. Try again in ${minutesLeft} minute(s).`);
   }
 
   // Check email verified
@@ -218,10 +197,7 @@ const login = async (req, res) => {
       user.lockUntil = new Date(Date.now() + LOCK_DURATION_MS);
       user.failedLoginAttempts = 0;
       await user.save();
-      throw new ApiError(
-        423,
-        "Too many failed attempts. Account locked for 30 minutes.",
-      );
+      throw new ApiError(423, "Too many failed attempts. Account locked for 30 minutes.");
     }
     await user.save();
     throw new ApiError(401, "Invalid email or password");
@@ -264,8 +240,7 @@ const forgotPassword = async (req, res) => {
   if (!user || user.provider === "google") {
     return res.status(200).json({
       success: true,
-      message:
-        "If an account with that email exists, a reset code has been sent.",
+      message: "If an account with that email exists, a reset code has been sent.",
     });
   }
 
@@ -284,8 +259,7 @@ const forgotPassword = async (req, res) => {
 
   res.status(200).json({
     success: true,
-    message:
-      "If an account with that email exists, a reset code has been sent.",
+    message: "If an account with that email exists, a reset code has been sent.",
   });
 };
 
@@ -306,10 +280,7 @@ const resetPassword = async (req, res) => {
   }
 
   if (user.passwordResetExpiry < Date.now()) {
-    throw new ApiError(
-      400,
-      "Reset code has expired. Please request a new one.",
-    );
+    throw new ApiError(400, "Reset code has expired. Please request a new one.");
   }
 
   const isMatch = await verifyOTP(otp, user.passwordResetOtpHash);
@@ -352,10 +323,7 @@ const googleAuth = async (req, res) => {
   let user = await User.findOne({ email });
 
   if (user && user.provider === "local") {
-    throw new ApiError(
-      409,
-      "An account with this email already exists. Please log in with your password.",
-    );
+    throw new ApiError(409, "An account with this email already exists. Please log in with your password.");
   }
 
   if (!user) {

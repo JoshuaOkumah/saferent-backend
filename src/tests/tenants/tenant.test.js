@@ -1,11 +1,7 @@
 require("../helpers/mocks");
 const { api } = require("../helpers/request");
 const { setupTestDB } = require("../helpers/db");
-const {
-  getLandlordWithToken,
-  createOtherLandlord,
-  getTokenForUser,
-} = require("../helpers/auth");
+const { getLandlordWithToken, createOtherLandlord, getTokenForUser } = require("../helpers/auth");
 const {
   createProperty,
   createUnit,
@@ -100,21 +96,13 @@ describe("Tenant Endpoints", () => {
     });
 
     test("400 — Quarterly is not a payment frequency", async () => {
-      const res = await api.post(
-        "/api/tenants/onboard",
-        { ...validOnboardPayload(), paymentFrequency: "Quarterly" },
-        token,
-      );
+      const res = await api.post("/api/tenants/onboard", { ...validOnboardPayload(), paymentFrequency: "Quarterly" }, token);
       expect(res.status).toBe(400);
       expect(res.body.message).toMatch(/Monthly, Biannually or Annually/);
     });
 
     test("400 — negative minor repairs limit", async () => {
-      const res = await api.post(
-        "/api/tenants/onboard",
-        { ...validOnboardPayload(), minorRepairsLimit: -1 },
-        token,
-      );
+      const res = await api.post("/api/tenants/onboard", { ...validOnboardPayload(), minorRepairsLimit: -1 }, token);
       expect(res.status).toBe(400);
       expect(res.body.message).toMatch(/minor repairs limit/i);
     });
@@ -301,21 +289,14 @@ describe("Tenant Endpoints", () => {
         email: "activate@test.com",
         status: "Pending Activation",
       });
-      tenantUserAccount = await createTenantUserAccount(
-        tenantDoc._id,
-        landlord._id,
-        {
-          email: "activate@test.com",
-          isVerified: false,
-          accountStatus: "Pending Activation",
-        },
-      );
-      const { invitation, plain } = await createInvitation(
-        tenantDoc._id,
-        tenantUserAccount._id,
-        landlord._id,
-        { email: "activate@test.com" },
-      );
+      tenantUserAccount = await createTenantUserAccount(tenantDoc._id, landlord._id, {
+        email: "activate@test.com",
+        isVerified: false,
+        accountStatus: "Pending Activation",
+      });
+      const { invitation, plain } = await createInvitation(tenantDoc._id, tenantUserAccount._id, landlord._id, {
+        email: "activate@test.com",
+      });
       activationToken = plain;
     });
 
@@ -376,9 +357,7 @@ describe("Tenant Endpoints", () => {
     });
 
     test("400 — expired invitation", async () => {
-      const {
-        TenantInvitation,
-      } = require("../../../src/models/TenantInvitation");
+      const { TenantInvitation } = require("../../../src/models/TenantInvitation");
       await require("../../../src/models/TenantInvitation").updateMany(
         { userAccount: tenantUserAccount._id },
         { expiresAt: new Date(Date.now() - 1000) },
@@ -437,11 +416,7 @@ describe("Tenant Endpoints", () => {
 
       const res = await api.get("/api/tenants", token);
       expect(res.status).toBe(200);
-      expect(
-        res.body.data.every(
-          (t) => t.owner.toString() === landlord._id.toString(),
-        ),
-      ).toBe(true);
+      expect(res.body.data.every((t) => t.owner.toString() === landlord._id.toString())).toBe(true);
     });
 
     test("200 — filter by status", async () => {
@@ -497,13 +472,9 @@ describe("Tenant Endpoints", () => {
         email: "secretnotes@test.com",
         internalNotes: "Paid late twice",
       });
-      const tenantUserAcc = await createTenantUserAccount(
-        tenant._id,
-        landlord._id,
-        {
-          email: "secretnotes@test.com",
-        },
-      );
+      const tenantUserAcc = await createTenantUserAccount(tenant._id, landlord._id, {
+        email: "secretnotes@test.com",
+      });
       const tToken = getTokenForUser(tenantUserAcc);
 
       const res = await api.get(`/api/tenants/me/profile`, tToken);
@@ -547,11 +518,7 @@ describe("Tenant Endpoints", () => {
       const tenant = await createTenant(landlord._id, {
         email: "blacklist@test.com",
       });
-      const res = await api.put(
-        `/api/tenants/${tenant._id}`,
-        { status: "Blacklisted" },
-        token,
-      );
+      const res = await api.put(`/api/tenants/${tenant._id}`, { status: "Blacklisted" }, token);
       expect(res.status).toBe(200);
       const updated = await Tenant.findById(tenant._id);
       expect(updated.status).toBe("Blacklisted");
@@ -562,11 +529,7 @@ describe("Tenant Endpoints", () => {
         email: "archived@test.com",
         status: "Archived",
       });
-      const res = await api.put(
-        `/api/tenants/${tenant._id}`,
-        { occupation: "Doctor" },
-        token,
-      );
+      const res = await api.put(`/api/tenants/${tenant._id}`, { occupation: "Doctor" }, token);
       expect(res.status).toBe(400);
     });
   });
@@ -592,44 +555,34 @@ describe("Tenant Endpoints", () => {
       await createActiveLease(tenant._id, property._id, unit._id, landlord._id);
       const res = await api.delete(`/api/tenants/${tenant._id}`, token);
       expect(res.status).toBe(400);
-      expect(res.body.message).toBe(
-        "Cannot archive a tenant with an active lease. Terminate the lease first.",
-      );
+      expect(res.body.message).toBe("Cannot archive a tenant with an active lease. Terminate the lease first.");
     });
 
-    test.each(["Pending", "Draft"])(
-      "400 — cannot archive a tenant with a %s lease awaiting signatures",
-      async (status) => {
-        const tenant = await createTenant(landlord._id, {
-          email: `pendinglease-${status}@test.com`,
-        });
-        await createLease(tenant._id, property._id, unit._id, landlord._id, {
-          status,
-        });
-        const res = await api.delete(`/api/tenants/${tenant._id}`, token);
-        expect(res.status).toBe(400);
-        expect(res.body.message).toBe(
-          "Cannot archive a tenant with a lease awaiting signatures. Cancel the lease first.",
-        );
-        expect((await Tenant.findById(tenant._id)).status).not.toBe("Archived");
-      },
-    );
+    test.each(["Pending", "Draft"])("400 — cannot archive a tenant with a %s lease awaiting signatures", async (status) => {
+      const tenant = await createTenant(landlord._id, {
+        email: `pendinglease-${status}@test.com`,
+      });
+      await createLease(tenant._id, property._id, unit._id, landlord._id, {
+        status,
+      });
+      const res = await api.delete(`/api/tenants/${tenant._id}`, token);
+      expect(res.status).toBe(400);
+      expect(res.body.message).toBe("Cannot archive a tenant with a lease awaiting signatures. Cancel the lease first.");
+      expect((await Tenant.findById(tenant._id)).status).not.toBe("Archived");
+    });
 
-    test.each(["Cancelled", "Terminated", "Expired"])(
-      "200 — a tenant whose only lease is %s can be archived",
-      async (status) => {
-        const tenant = await createTenant(landlord._id, {
-          email: `endedlease-${status}@test.com`,
-          status: "Former",
-        });
-        await createLease(tenant._id, property._id, unit._id, landlord._id, {
-          status,
-        });
-        const res = await api.delete(`/api/tenants/${tenant._id}`, token);
-        expect(res.status).toBe(200);
-        expect((await Tenant.findById(tenant._id)).status).toBe("Archived");
-      },
-    );
+    test.each(["Cancelled", "Terminated", "Expired"])("200 — a tenant whose only lease is %s can be archived", async (status) => {
+      const tenant = await createTenant(landlord._id, {
+        email: `endedlease-${status}@test.com`,
+        status: "Former",
+      });
+      await createLease(tenant._id, property._id, unit._id, landlord._id, {
+        status,
+      });
+      const res = await api.delete(`/api/tenants/${tenant._id}`, token);
+      expect(res.status).toBe(200);
+      expect((await Tenant.findById(tenant._id)).status).toBe("Archived");
+    });
 
     test("400 — cannot archive already archived tenant", async () => {
       const tenant = await createTenant(landlord._id, {
@@ -658,13 +611,9 @@ describe("Tenant Endpoints", () => {
 
     beforeEach(async () => {
       tenantDoc = await createTenant(landlord._id, { email: "self@test.com" });
-      const tenantUser = await createTenantUserAccount(
-        tenantDoc._id,
-        landlord._id,
-        {
-          email: "self@test.com",
-        },
-      );
+      const tenantUser = await createTenantUserAccount(tenantDoc._id, landlord._id, {
+        email: "self@test.com",
+      });
       tToken = getTokenForUser(tenantUser);
     });
 
@@ -683,39 +632,23 @@ describe("Tenant Endpoints", () => {
     });
 
     test("400 — tenant cannot edit notes", async () => {
-      const res = await api.patch(
-        "/api/tenants/me/profile",
-        { notes: "I am great" },
-        tToken,
-      );
+      const res = await api.patch("/api/tenants/me/profile", { notes: "I am great" }, tToken);
       expect(res.status).toBe(400);
       expect(res.body.message).toMatch(/not allowed/i);
     });
 
     test("400 — tenant cannot edit internalNotes", async () => {
-      const res = await api.patch(
-        "/api/tenants/me/profile",
-        { internalNotes: "Clear my record" },
-        tToken,
-      );
+      const res = await api.patch("/api/tenants/me/profile", { internalNotes: "Clear my record" }, tToken);
       expect(res.status).toBe(400);
     });
 
     test("400 — tenant cannot change their own status", async () => {
-      const res = await api.patch(
-        "/api/tenants/me/profile",
-        { status: "Active" },
-        tToken,
-      );
+      const res = await api.patch("/api/tenants/me/profile", { status: "Active" }, tToken);
       expect(res.status).toBe(400);
     });
 
     test("403 — landlord cannot access tenant self-profile route", async () => {
-      const res = await api.patch(
-        "/api/tenants/me/profile",
-        { phone: "08099001122" },
-        token,
-      );
+      const res = await api.patch("/api/tenants/me/profile", { phone: "08099001122" }, token);
       expect(res.status).toBe(403);
     });
   });

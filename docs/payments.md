@@ -11,14 +11,14 @@ changes.
 
 ## Environment
 
-| Variable | |
-|---|---|
-| `BACHS_ENV` | `sandbox` (default) or `live`. `live` is refused unless `NODE_ENV=production`. |
-| `BACHS_SECRET_KEY` | `sk_sandbox_…` in sandbox. The prefix must match `BACHS_ENV`. |
-| `BACHS_WEBHOOK_SECRET` | The endpoint's signing secret (or the one `bachs listen` prints). |
-| `PAYMENTS_CARDS_ENABLED` | `false` by default. Cards are offered only up to ₦500,000. |
-| `PAYMENTS_RETURN_URL` | Optional public base URL for checkout return links. Bachs refuses `localhost`. Defaults to `CLIENT_URL`. |
-| `PAYMENT_JOBS` | `off` stops the in-process hourly/daily jobs. |
+| Variable                 |                                                                                                          |
+| ------------------------ | -------------------------------------------------------------------------------------------------------- |
+| `BACHS_ENV`              | `sandbox` (default) or `live`. `live` is refused unless `NODE_ENV=production`.                           |
+| `BACHS_SECRET_KEY`       | `sk_sandbox_…` in sandbox. The prefix must match `BACHS_ENV`.                                            |
+| `BACHS_WEBHOOK_SECRET`   | The endpoint's signing secret (or the one `bachs listen` prints).                                        |
+| `PAYMENTS_CARDS_ENABLED` | `false` by default. Cards are offered only up to ₦500,000.                                               |
+| `PAYMENTS_RETURN_URL`    | Optional public base URL for checkout return links. Bachs refuses `localhost`. Defaults to `CLIENT_URL`. |
+| `PAYMENT_JOBS`           | `off` stops the in-process hourly/daily jobs.                                                            |
 
 ## Receiving webhooks locally
 
@@ -47,6 +47,7 @@ as well as platform events.
 ## One sandbox payment, end to end
 
 You'll need:
+
 - MongoDB running;
 - `.env` with a sandbox key;
 - `npm run dev` and `bachs listen` both running;

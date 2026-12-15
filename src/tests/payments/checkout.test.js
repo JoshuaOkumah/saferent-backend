@@ -15,7 +15,14 @@ let stack;
 let bachs;
 
 // A ₦850,000-a-year lease paid monthly: ₦70,833.33 each month, from 1 Jan 2027.
-const monthly = { status: "Active", rentAmount: 850000, paymentFrequency: "Monthly", rentDueDay: 1, startDate: new Date("2027-01-01"), endDate: new Date("2027-12-31") };
+const monthly = {
+  status: "Active",
+  rentAmount: 850000,
+  paymentFrequency: "Monthly",
+  rentDueDay: 1,
+  startDate: new Date("2027-01-01"),
+  endDate: new Date("2027-12-31"),
+};
 
 beforeEach(async () => {
   bachs = createFakeBachs();
@@ -85,7 +92,10 @@ describe("POST /api/payments/checkout", () => {
 
   test("404 — someone else's lease", async () => {
     const otherTenant = await createTenant(stack.landlord._id, { email: "other.tenant@test.com" });
-    const otherUser = await createTenantUserAccount(otherTenant._id, stack.landlord._id, { email: "other.tenant@test.com", phone: "08011112222" });
+    const otherUser = await createTenantUserAccount(otherTenant._id, stack.landlord._id, {
+      email: "other.tenant@test.com",
+      phone: "08011112222",
+    });
     const res = await checkout(undefined, getTokenForUser(otherUser));
     expect(res.status).toBe(404);
     expect(provider.createCheckout).not.toHaveBeenCalled();
@@ -169,7 +179,11 @@ describe("reading payments", () => {
     expect(landlordView.body.data.amounts).toMatchObject({ commission: 354167, landlordShare: 6729166, recovered: 0 });
     expect(landlordView.body.data.amounts.platformFee).toBeUndefined();
     // Named for the ledger: tenant, unit and property.
-    expect(landlordView.body.data.tenant).toEqual({ _id: String(stack.tenant._id), firstName: stack.tenant.firstName, lastName: stack.tenant.lastName });
+    expect(landlordView.body.data.tenant).toEqual({
+      _id: String(stack.tenant._id),
+      firstName: stack.tenant.firstName,
+      lastName: stack.tenant.lastName,
+    });
     expect(landlordView.body.data.unit).toEqual({ _id: String(stack.unit._id), unitNumber: stack.unit.unitNumber });
     expect(landlordView.body.data.property).toEqual({ _id: String(stack.property._id), name: stack.property.name });
     // The tenant's own view doesn't carry them.
@@ -178,7 +192,15 @@ describe("reading payments", () => {
 
   test("GET /:id — someone else's payment is a 404", async () => {
     const User = require("../../../src/models/User");
-    const other = await User.create({ name: "Other Landlord", email: "otherl@test.com", phone: "08000000001", password: "Landlord@Test1", role: "landlord", isVerified: true, accountStatus: "Active" });
+    const other = await User.create({
+      name: "Other Landlord",
+      email: "otherl@test.com",
+      phone: "08000000001",
+      password: "Landlord@Test1",
+      role: "landlord",
+      isVerified: true,
+      accountStatus: "Active",
+    });
     expect((await api.get(`/api/payments/${paid._id}`, getTokenForUser(other))).status).toBe(404);
     expect((await api.get(`/api/payments/${paid._id}/receipt`, getTokenForUser(other))).status).toBe(404);
     expect((await api.get("/api/payments/not-an-id", stack.tenantToken)).status).toBe(404);
@@ -214,11 +236,14 @@ describe("reading payments", () => {
   });
 
   test("GET /:id/receipt — a PDF, only once paid", async () => {
-    const res = await api.get(`/api/payments/${paid._id}/receipt`, stack.tenantToken).buffer(true).parse((r, cb) => {
-      const chunks = [];
-      r.on("data", (c) => chunks.push(c));
-      r.on("end", () => cb(null, Buffer.concat(chunks)));
-    });
+    const res = await api
+      .get(`/api/payments/${paid._id}/receipt`, stack.tenantToken)
+      .buffer(true)
+      .parse((r, cb) => {
+        const chunks = [];
+        r.on("data", (c) => chunks.push(c));
+        r.on("end", () => cb(null, Buffer.concat(chunks)));
+      });
     expect(res.status).toBe(200);
     expect(res.headers["content-type"]).toBe("application/pdf");
     const text = res.body.toString("latin1");

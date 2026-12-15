@@ -16,14 +16,10 @@ describe("Document integrity failures are audited", () => {
   beforeEach(async () => {
     stack = await createFullStack();
     // The document no longer matches the version it was issued as.
-    await RentalAgreement.updateOne(
-      { lease: stack.lease._id },
-      { $set: { "document.documentHash": "tampered-hash" } },
-    );
+    await RentalAgreement.updateOne({ lease: stack.lease._id }, { $set: { "document.documentHash": "tampered-hash" } });
   });
 
-  const failures = () =>
-    AgreementAudit.find({ event: "DOCUMENT_INTEGRITY_FAILED" });
+  const failures = () => AgreementAudit.find({ event: "DOCUMENT_INTEGRITY_FAILED" });
 
   test("409 and a DOCUMENT_INTEGRITY_FAILED event naming the tenant and both hashes", async () => {
     const res = await api.patch(
@@ -76,10 +72,7 @@ describe("Document integrity failures are audited", () => {
   });
 
   test("a sound document writes no failure event", async () => {
-    await RentalAgreement.updateOne(
-      { lease: stack.lease._id },
-      { $set: { "document.documentHash": "testhash123abc" } },
-    );
+    await RentalAgreement.updateOne({ lease: stack.lease._id }, { $set: { "document.documentHash": "testhash123abc" } });
     const res = await api.patch(
       `/api/agreements/${stack.lease._id}/tenant-sign`,
       { nonce: "integrity-ok", timezone: "Africa/Lagos" },

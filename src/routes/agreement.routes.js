@@ -24,19 +24,11 @@ router.get("/:leaseId/status", getSigningStatus);
 router.get("/:leaseId/document", getDocument);
 
 // Landlord only
-router.patch(
-  "/:leaseId/landlord-sign",
-  restrictTo("landlord", "admin"),
-  landlordSign,
-);
+router.patch("/:leaseId/landlord-sign", restrictTo("landlord", "admin"), landlordSign);
 router.post("/:leaseId/regenerate", restrictTo("landlord"), regenerate);
 router.post("/:leaseId/remind", restrictTo("landlord"), remind);
 router.get("/:leaseId/audit", restrictTo("landlord", "admin"), getAuditTrail);
-router.get(
-  "/:leaseId/evidence",
-  restrictTo("landlord", "admin"),
-  getEvidencePackage,
-);
+router.get("/:leaseId/evidence", restrictTo("landlord", "admin"), getEvidencePackage);
 
 // Tenant only
 router.patch("/:leaseId/tenant-sign", restrictTo("tenant"), tenantSign);

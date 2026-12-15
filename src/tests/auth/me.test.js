@@ -36,9 +36,7 @@ describe("GET /api/auth/me", () => {
   });
 
   test("401 — malformed bearer header", async () => {
-    const res = await require("supertest")(require("../../../src/app"))
-      .get("/api/auth/me")
-      .set("Authorization", "NotBearer token");
+    const res = await require("supertest")(require("../../../src/app")).get("/api/auth/me").set("Authorization", "NotBearer token");
     expect(res.status).toBe(401);
   });
 });

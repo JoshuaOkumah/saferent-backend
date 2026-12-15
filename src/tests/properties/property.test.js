@@ -1,17 +1,8 @@
 require("../helpers/mocks");
 const { api } = require("../helpers/request");
 const { setupTestDB } = require("../helpers/db");
-const {
-  getLandlordWithToken,
-  getTokenForUser,
-  createOtherLandlord,
-} = require("../helpers/auth");
-const {
-  createProperty,
-  createUnit,
-  createActiveLease,
-  createTenant,
-} = require("../factories");
+const { getLandlordWithToken, getTokenForUser, createOtherLandlord } = require("../helpers/auth");
+const { createProperty, createUnit, createActiveLease, createTenant } = require("../factories");
 const Property = require("../../../src/models/Property");
 
 setupTestDB();
@@ -213,11 +204,7 @@ describe("Property Endpoints", () => {
       const other = await createOtherLandlord({
         email: "ownerchange@test.com",
       });
-      await api.put(
-        `/api/properties/${property._id}`,
-        { owner: other._id },
-        token,
-      );
+      await api.put(`/api/properties/${property._id}`, { owner: other._id }, token);
       const updated = await Property.findById(property._id);
       expect(updated.owner.toString()).toBe(landlord._id.toString());
     });
@@ -227,11 +214,7 @@ describe("Property Endpoints", () => {
         email: "otherupdate@test.com",
       });
       const otherProp = await createProperty(other._id);
-      const res = await api.put(
-        `/api/properties/${otherProp._id}`,
-        { name: "Hack" },
-        token,
-      );
+      const res = await api.put(`/api/properties/${otherProp._id}`, { name: "Hack" }, token);
       expect(res.status).toBe(404);
     });
   });

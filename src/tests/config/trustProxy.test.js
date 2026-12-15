@@ -8,10 +8,7 @@ describe("trusted proxy configuration", () => {
 
   test("accepts explicit proxy addresses and Express aliases", () => {
     expect(getTrustedProxySetting("loopback")).toBe("loopback");
-    expect(getTrustedProxySetting("10.0.0.4, 10.0.0.5")).toEqual([
-      "10.0.0.4",
-      "10.0.0.5",
-    ]);
+    expect(getTrustedProxySetting("10.0.0.4, 10.0.0.5")).toEqual(["10.0.0.4", "10.0.0.5"]);
   });
 
   test("rejects wildcard and hop-count trust", () => {

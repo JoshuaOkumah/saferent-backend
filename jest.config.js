@@ -17,12 +17,7 @@ module.exports = {
   ],
 
   coverageDirectory: "coverage",
-  collectCoverageFrom: [
-    "src/**/*.js",
-    "!src/templates/**",
-    "!src/config/db.js",
-    "!src/tests/**",
-  ],
+  collectCoverageFrom: ["src/**/*.js", "!src/templates/**", "!src/config/db.js", "!src/tests/**"],
   coverageThreshold: {
     global: {
       branches: 65,

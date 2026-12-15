@@ -47,24 +47,11 @@ const createAuditEvent = async (
       opts,
     );
 
-    console.log(
-      "[AuditTrail] Created event:",
-      event,
-      "for agreement:",
-      agreement?.toString(),
-    );
+    console.log("[AuditTrail] Created event:", event, "for agreement:", agreement?.toString());
   } catch (err) {
-    console.error(
-      "[AuditTrail] FAILED to create audit event:",
-      event,
-      "-",
-      err.message,
-    );
+    console.error("[AuditTrail] FAILED to create audit event:", event, "-", err.message);
     if (err.errors) {
-      console.error(
-        "[AuditTrail] Validation errors:",
-        JSON.stringify(err.errors, null, 2),
-      );
+      console.error("[AuditTrail] Validation errors:", JSON.stringify(err.errors, null, 2));
     }
   }
 };

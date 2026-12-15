@@ -8,18 +8,12 @@ const updateProfileRules = [
     .withMessage("Name cannot be empty")
     .isLength({ min: 2, max: 100 })
     .withMessage("Name must be between 2 and 100 characters"),
-  body("phone")
-    .optional()
-    .trim()
-    .notEmpty()
-    .withMessage("Phone number cannot be empty"),
+  body("phone").optional().trim().notEmpty().withMessage("Phone number cannot be empty"),
   body("address").optional().trim(),
 ];
 
 const changePasswordRules = [
-  body("currentPassword")
-    .notEmpty()
-    .withMessage("Current password is required"),
+  body("currentPassword").notEmpty().withMessage("Current password is required"),
   body("newPassword").notEmpty().withMessage("New password is required"),
   body("confirmPassword")
     .notEmpty()

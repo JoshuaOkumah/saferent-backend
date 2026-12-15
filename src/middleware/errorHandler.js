@@ -39,10 +39,7 @@ const errorHandler = (err, req, res, next) => {
   console.error("UNHANDLED ERROR:", err);
   res.status(500).json({
     success: false,
-    message:
-      process.env.NODE_ENV === "development"
-        ? err.message
-        : "Something went wrong. Please try again.",
+    message: process.env.NODE_ENV === "development" ? err.message : "Something went wrong. Please try again.",
   });
 };
 

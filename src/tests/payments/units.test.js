@@ -179,7 +179,13 @@ describe("Bachs provider", () => {
 
   test("every connected account is created with fees and losses collected by the platform", async () => {
     fetchMock.mockResolvedValue(reply(200, { id: "acct_1" }));
-    await provider.createLandlordAccount({ landlordId: "L1", email: "l@x.ng", firstName: "Chukwuma", lastName: "Nwosu", displayName: "Chukwuma Nwosu" });
+    await provider.createLandlordAccount({
+      landlordId: "L1",
+      email: "l@x.ng",
+      firstName: "Chukwuma",
+      lastName: "Nwosu",
+      displayName: "Chukwuma Nwosu",
+    });
     await provider.createLandlordAccount({ landlordId: "L2", email: "m@x.ng", firstName: "Ada", lastName: "Eze", displayName: "Ada Eze" });
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -187,7 +193,12 @@ describe("Bachs provider", () => {
       expect(url).toBe("https://sandbox-api.bachs.io/v1/accounts");
       const body = JSON.parse(init.body);
       expect(body.responsibilities).toEqual({ fees: { collector: "platform" }, losses: { collector: "platform" } });
-      expect(body).toMatchObject({ country: "NG", entity_type: "individual", dashboard: "none", capabilities: { payouts: { requested: true } } });
+      expect(body).toMatchObject({
+        country: "NG",
+        entity_type: "individual",
+        dashboard: "none",
+        capabilities: { payouts: { requested: true } },
+      });
       expect(init.headers["Idempotency-Key"]).toMatch(/^rentsafe-account-L[12]$/);
     }
     expect(Object.isFrozen(provider.ACCOUNT_RESPONSIBILITIES)).toBe(true);
@@ -217,7 +228,15 @@ describe("Bachs provider", () => {
 
   test("a payout destination leaves the provider with the last four digits only", async () => {
     fetchMock.mockResolvedValue(
-      reply(200, { id: "pd_1", type: "bank_account", currency: "NGN", is_usable: true, account_number: "0123456789", account_name: "CHUKWUMA NWOSU", bank_name: "GTBank" }),
+      reply(200, {
+        id: "pd_1",
+        type: "bank_account",
+        currency: "NGN",
+        is_usable: true,
+        account_number: "0123456789",
+        account_name: "CHUKWUMA NWOSU",
+        bank_name: "GTBank",
+      }),
     );
     const d = await provider.getPayoutDestination({ accountId: "acct_1", destinationId: "pd_1" });
     expect(d.last4).toBe("6789");
@@ -227,14 +246,35 @@ describe("Bachs provider", () => {
 
   test("a charge's amounts come back in kobo", async () => {
     fetchMock.mockResolvedValue(
-      reply(200, { payment_id: "ch_1", status: "SUCCEEDED", currency: "NGN", amount: "70983.33", amount_paid: "70983.33", platform_fee: "3691.67", destination_amount: "67291.66", fees: { amount: "71.00", currency: "NGN" }, meta: { paymentId: "p1" }, payment_method: "NGN_BANK_TRANSFER" }),
+      reply(200, {
+        payment_id: "ch_1",
+        status: "SUCCEEDED",
+        currency: "NGN",
+        amount: "70983.33",
+        amount_paid: "70983.33",
+        platform_fee: "3691.67",
+        destination_amount: "67291.66",
+        fees: { amount: "71.00", currency: "NGN" },
+        meta: { paymentId: "p1" },
+        payment_method: "NGN_BANK_TRANSFER",
+      }),
     );
     const c = await provider.getCharge("ch_1");
-    expect(c).toMatchObject({ status: "succeeded", amount: 7098333, platformFee: 369167, destinationAmount: 6729166, bachsFee: 7100, paymentId: "p1", method: "bank_transfer" });
+    expect(c).toMatchObject({
+      status: "succeeded",
+      amount: 7098333,
+      platformFee: 369167,
+      destinationAmount: 6729166,
+      bachsFee: 7100,
+      paymentId: "p1",
+      method: "bank_transfer",
+    });
   });
 
   test("GETs retry on 5xx; writes don't (Bachs may have acted)", async () => {
-    fetchMock.mockResolvedValueOnce(reply(503, {})).mockResolvedValueOnce(reply(200, { id: "acct_1", capabilities: { payouts: { status: "active" } } }));
+    fetchMock
+      .mockResolvedValueOnce(reply(503, {}))
+      .mockResolvedValueOnce(reply(200, { id: "acct_1", capabilities: { payouts: { status: "active" } } }));
     await expect(provider.getAccount("acct_1")).resolves.toMatchObject({ payoutsStatus: "active" });
     expect(fetchMock).toHaveBeenCalledTimes(2);
 
@@ -270,14 +310,18 @@ describe("webhook signature (X-Bachs-Signature-V2)", () => {
   test("malformed", () => expect(verify("v1=abc").reason).toBe("malformed_signature"));
   test("wrong secret", () => expect(verify(`t=${now},v1=${sig(now, raw, "nope")}`).reason).toBe("bad_signature"));
   test("body changed", () => {
-    expect(provider.verifyWebhook(Buffer.from("{}"), { "x-bachs-signature-v2": `t=${now},v1=${sig(now)}` }, now).reason).toBe("bad_signature");
+    expect(provider.verifyWebhook(Buffer.from("{}"), { "x-bachs-signature-v2": `t=${now},v1=${sig(now)}` }, now).reason).toBe(
+      "bad_signature",
+    );
   });
   test("older than 300 seconds", () => {
     expect(verify(`t=${now - 301},v1=${sig(now - 301)}`).reason).toBe("stale_timestamp");
     expect(verify(`t=${now - 299},v1=${sig(now - 299)}`)).toEqual({ ok: true });
   });
   test("needs the raw body, not parsed JSON", () => {
-    expect(provider.verifyWebhook({ id: "evt_1" }, { "x-bachs-signature-v2": `t=${now},v1=${sig(now)}` }, now).reason).toBe("raw_body_missing");
+    expect(provider.verifyWebhook({ id: "evt_1" }, { "x-bachs-signature-v2": `t=${now},v1=${sig(now)}` }, now).reason).toBe(
+      "raw_body_missing",
+    );
   });
 });
 
@@ -300,7 +344,9 @@ describe("one payments code path", () => {
   });
 
   test("the old bachsService integration is gone", () => {
-    const mentions = files(path.join(root, "src")).filter((f) => /bachsService|paymentService|verifyBachsWebhook/.test(fs.readFileSync(f, "utf8")));
+    const mentions = files(path.join(root, "src")).filter((f) =>
+      /bachsService|paymentService|verifyBachsWebhook/.test(fs.readFileSync(f, "utf8")),
+    );
     expect(mentions).toEqual([]);
   });
 });

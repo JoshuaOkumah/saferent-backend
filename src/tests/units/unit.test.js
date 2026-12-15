@@ -1,18 +1,8 @@
 require("../helpers/mocks");
 const { api } = require("../helpers/request");
 const { setupTestDB } = require("../helpers/db");
-const {
-  getLandlordWithToken,
-  createOtherLandlord,
-  getTokenForUser,
-} = require("../helpers/auth");
-const {
-  createProperty,
-  createUnit,
-  createTenant,
-  createActiveLease,
-  createLease,
-} = require("../factories");
+const { getLandlordWithToken, createOtherLandlord, getTokenForUser } = require("../helpers/auth");
+const { createProperty, createUnit, createTenant, createActiveLease, createLease } = require("../factories");
 const Unit = require("../../../src/models/Unit");
 const mongoose = require("mongoose");
 
@@ -40,11 +30,7 @@ describe("Unit Endpoints", () => {
 
   describe("POST /api/properties/:propertyId/units", () => {
     test("201 — creates unit under property", async () => {
-      const res = await api.post(
-        `/api/properties/${property._id}/units`,
-        validUnit,
-        token,
-      );
+      const res = await api.post(`/api/properties/${property._id}/units`, validUnit, token);
       expect(res.status).toBe(201);
       expect(res.body.data.unitNumber).toBe("Flat A1");
       expect(res.body.data.status).toBe("Vacant");
@@ -52,32 +38,20 @@ describe("Unit Endpoints", () => {
     });
 
     test("201 — unit defaults to Vacant status", async () => {
-      const res = await api.post(
-        `/api/properties/${property._id}/units`,
-        validUnit,
-        token,
-      );
+      const res = await api.post(`/api/properties/${property._id}/units`, validUnit, token);
       expect(res.body.data.status).toBe("Vacant");
     });
 
     test("409 — duplicate unit number in same property", async () => {
       await api.post(`/api/properties/${property._id}/units`, validUnit, token);
-      const res = await api.post(
-        `/api/properties/${property._id}/units`,
-        validUnit,
-        token,
-      );
+      const res = await api.post(`/api/properties/${property._id}/units`, validUnit, token);
       expect(res.status).toBe(409);
       expect(res.body.message).toMatch(/already exists/i);
     });
 
     test("400 — missing unit number", async () => {
       const { unitNumber, ...payload } = validUnit;
-      const res = await api.post(
-        `/api/properties/${property._id}/units`,
-        payload,
-        token,
-      );
+      const res = await api.post(`/api/properties/${property._id}/units`, payload, token);
       expect(res.status).toBe(400);
     });
 
@@ -108,22 +82,14 @@ describe("Unit Endpoints", () => {
 
     test("404 — property not found", async () => {
       const fakeId = new mongoose.Types.ObjectId();
-      const res = await api.post(
-        `/api/properties/${fakeId}/units`,
-        validUnit,
-        token,
-      );
+      const res = await api.post(`/api/properties/${fakeId}/units`, validUnit, token);
       expect(res.status).toBe(404);
     });
 
     test("404 — cannot add unit to another landlord's property", async () => {
       const other = await createOtherLandlord({ email: "otherunit@test.com" });
       const otherProp = await createProperty(other._id);
-      const res = await api.post(
-        `/api/properties/${otherProp._id}/units`,
-        validUnit,
-        token,
-      );
+      const res = await api.post(`/api/properties/${otherProp._id}/units`, validUnit, token);
       expect(res.status).toBe(404);
     });
   });
@@ -137,11 +103,7 @@ describe("Unit Endpoints", () => {
         { unitNumber: "Flat 2", unitType: "2 Bedroom", rentAmount: 500000 },
         { unitNumber: "Flat 3", unitType: "Self Contain", rentAmount: 150000 },
       ];
-      const res = await api.post(
-        `/api/properties/${property._id}/units/bulk`,
-        { units },
-        token,
-      );
+      const res = await api.post(`/api/properties/${property._id}/units/bulk`, { units }, token);
       expect(res.status).toBe(201);
       expect(res.body.data.length).toBe(3);
       expect(res.body.message).toMatch(/3 units/i);
@@ -152,34 +114,20 @@ describe("Unit Endpoints", () => {
         { unitNumber: "Flat 1", unitType: "1 Bedroom", rentAmount: 300000 },
         { unitNumber: "Flat 1", unitType: "2 Bedroom", rentAmount: 500000 },
       ];
-      const res = await api.post(
-        `/api/properties/${property._id}/units/bulk`,
-        { units },
-        token,
-      );
+      const res = await api.post(`/api/properties/${property._id}/units/bulk`, { units }, token);
       expect(res.status).toBe(400);
       expect(res.body.message).toMatch(/duplicate/i);
     });
 
     test("409 — unit number already exists in property", async () => {
       await createUnit(property._id, landlord._id, { unitNumber: "Flat X" });
-      const units = [
-        { unitNumber: "Flat X", unitType: "1 Bedroom", rentAmount: 300000 },
-      ];
-      const res = await api.post(
-        `/api/properties/${property._id}/units/bulk`,
-        { units },
-        token,
-      );
+      const units = [{ unitNumber: "Flat X", unitType: "1 Bedroom", rentAmount: 300000 }];
+      const res = await api.post(`/api/properties/${property._id}/units/bulk`, { units }, token);
       expect(res.status).toBe(409);
     });
 
     test("400 — empty units array", async () => {
-      const res = await api.post(
-        `/api/properties/${property._id}/units/bulk`,
-        { units: [] },
-        token,
-      );
+      const res = await api.post(`/api/properties/${property._id}/units/bulk`, { units: [] }, token);
       expect(res.status).toBe(400);
     });
   });
@@ -205,10 +153,7 @@ describe("Unit Endpoints", () => {
     });
 
     test("200 — filter by status", async () => {
-      const res = await api.get(
-        `/api/properties/${property._id}/units?status=Vacant`,
-        token,
-      );
+      const res = await api.get(`/api/properties/${property._id}/units?status=Vacant`, token);
       expect(res.status).toBe(200);
       expect(res.body.data.every((u) => u.status === "Vacant")).toBe(true);
     });
@@ -257,32 +202,20 @@ describe("Unit Endpoints", () => {
   describe("PATCH /api/units/:id/status", () => {
     test("200 — manually set unit to Reserved", async () => {
       const unit = await createUnit(property._id, landlord._id);
-      const res = await api.patch(
-        `/api/units/${unit._id}/status`,
-        { status: "Reserved" },
-        token,
-      );
+      const res = await api.patch(`/api/units/${unit._id}/status`, { status: "Reserved" }, token);
       expect(res.status).toBe(200);
       expect(res.body.data.status).toBe("Reserved");
     });
 
     test("200 — manually set unit to Under Maintenance", async () => {
       const unit = await createUnit(property._id, landlord._id);
-      const res = await api.patch(
-        `/api/units/${unit._id}/status`,
-        { status: "Under Maintenance" },
-        token,
-      );
+      const res = await api.patch(`/api/units/${unit._id}/status`, { status: "Under Maintenance" }, token);
       expect(res.status).toBe(200);
     });
 
     test("400 — cannot set Occupied status manually", async () => {
       const unit = await createUnit(property._id, landlord._id);
-      const res = await api.patch(
-        `/api/units/${unit._id}/status`,
-        { status: "Occupied" },
-        token,
-      );
+      const res = await api.patch(`/api/units/${unit._id}/status`, { status: "Occupied" }, token);
       expect(res.status).toBe(400);
       expect(res.body.message).toMatch(/manually set/i);
     });
@@ -291,11 +224,7 @@ describe("Unit Endpoints", () => {
       const unit = await createUnit(property._id, landlord._id, {
         status: "Occupied",
       });
-      const res = await api.patch(
-        `/api/units/${unit._id}/status`,
-        { status: "Vacant" },
-        token,
-      );
+      const res = await api.patch(`/api/units/${unit._id}/status`, { status: "Vacant" }, token);
       expect(res.status).toBe(400);
       expect(res.body.message).toMatch(/occupied/i);
     });
@@ -315,17 +244,10 @@ describe("Unit Endpoints", () => {
         unitNumber: "Transfer-B",
       });
 
-      const res = await api.patch(
-        `/api/units/${unit1._id}/transfer`,
-        { newUnitId: unit2._id },
-        token,
-      );
+      const res = await api.patch(`/api/units/${unit1._id}/transfer`, { newUnitId: unit2._id }, token);
       expect(res.status).toBe(200);
 
-      const [updatedUnit1, updatedUnit2] = await Promise.all([
-        Unit.findById(unit1._id),
-        Unit.findById(unit2._id),
-      ]);
+      const [updatedUnit1, updatedUnit2] = await Promise.all([Unit.findById(unit1._id), Unit.findById(unit2._id)]);
       expect(updatedUnit1.status).toBe("Vacant");
       expect(updatedUnit1.tenant).toBeNull();
       expect(updatedUnit2.status).toBe("Occupied");
@@ -344,11 +266,7 @@ describe("Unit Endpoints", () => {
         status: "Occupied",
       });
 
-      const res = await api.patch(
-        `/api/units/${unit1._id}/transfer`,
-        { newUnitId: unit2._id },
-        token,
-      );
+      const res = await api.patch(`/api/units/${unit1._id}/transfer`, { newUnitId: unit2._id }, token);
       expect(res.status).toBe(400);
       expect(res.body.message).toMatch(/vacant/i);
     });
@@ -361,11 +279,7 @@ describe("Unit Endpoints", () => {
         unitNumber: "Empty-B",
       });
 
-      const res = await api.patch(
-        `/api/units/${unit1._id}/transfer`,
-        { newUnitId: unit2._id },
-        token,
-      );
+      const res = await api.patch(`/api/units/${unit1._id}/transfer`, { newUnitId: unit2._id }, token);
       expect(res.status).toBe(400);
     });
   });

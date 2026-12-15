@@ -122,10 +122,7 @@ const changePassword = async (req, res) => {
   const { currentPassword, newPassword, confirmPassword } = req.body;
 
   if (!currentPassword || !newPassword || !confirmPassword) {
-    throw new ApiError(
-      400,
-      "Current password, new password, and confirm password are required",
-    );
+    throw new ApiError(400, "Current password, new password, and confirm password are required");
   }
 
   if (newPassword !== confirmPassword) {
@@ -133,10 +130,7 @@ const changePassword = async (req, res) => {
   }
 
   if (currentPassword === newPassword) {
-    throw new ApiError(
-      400,
-      "New password must be different from your current password",
-    );
+    throw new ApiError(400, "New password must be different from your current password");
   }
 
   validatePassword(newPassword);
@@ -145,10 +139,7 @@ const changePassword = async (req, res) => {
   if (!user) throw new ApiError(404, "User not found");
 
   if (user.provider === "google") {
-    throw new ApiError(
-      400,
-      "Your account uses Google sign-in and has no password to change",
-    );
+    throw new ApiError(400, "Your account uses Google sign-in and has no password to change");
   }
 
   if (!user.password) {

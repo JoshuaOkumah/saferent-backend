@@ -59,7 +59,10 @@ const assertPayoutVerified = async (landlordId, session = null) => {
 // ─── Setup ────────────────────────────────────────────────────────────────────
 
 const splitName = (name) => {
-  const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
+  const parts = String(name || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
   return { firstName: parts[0] || "Landlord", lastName: parts.slice(1).join(" ") || parts[0] || "Landlord" };
 };
 
@@ -108,7 +111,12 @@ const setupPayoutAccount = async (landlordId, ctx) => {
       account = await PayoutAccount.findOne({ landlord: landlordId }); // a parallel request created it
     }
     await recordPaymentAudit(
-      { event: "PAYOUT_ACCOUNT_CREATED", payoutAccount: account._id, landlord: landlordId, after: { status: "pending", payoutSchedule: "manual" } },
+      {
+        event: "PAYOUT_ACCOUNT_CREATED",
+        payoutAccount: account._id,
+        landlord: landlordId,
+        after: { status: "pending", payoutSchedule: "manual" },
+      },
       ctx,
     );
   }
@@ -148,8 +156,7 @@ const checkDestination = async ({ accountId, destinationId }, ctx) => {
   // A destination appearing on a verified account outside the bank-change
   // flow didn't come through RentSafe: don't use it, alert.
   if (account.status === "verified") {
-    const changeOpen =
-      account.bankChange.authorizedAt && Date.now() - account.bankChange.authorizedAt.getTime() < CHANGE_WINDOW_MS;
+    const changeOpen = account.bankChange.authorizedAt && Date.now() - account.bankChange.authorizedAt.getTime() < CHANGE_WINDOW_MS;
     if (!changeOpen) {
       await recordPaymentAudit(
         { event: "PAYOUT_DESTINATION_UNEXPECTED", payoutAccount: account._id, landlord: account.landlord, metadata: { destinationId } },
@@ -288,7 +295,13 @@ const startDailyPayoutsIfAllowed = async (account, ctx) => {
     return false;
   }
   await recordPaymentAudit(
-    { event: "PAYOUTS_STARTED", payoutAccount: account._id, landlord: account.landlord, before: { payoutSchedule: "manual" }, after: { payoutSchedule: "daily" } },
+    {
+      event: "PAYOUTS_STARTED",
+      payoutAccount: account._id,
+      landlord: account.landlord,
+      before: { payoutSchedule: "manual" },
+      after: { payoutSchedule: "daily" },
+    },
     ctx,
   );
   return true;
@@ -300,7 +313,14 @@ const holdPayouts = async (account, ctx, reason) => {
   if (account.payoutSchedule !== "manual") {
     await PayoutAccount.updateOne({ _id: account._id }, { $set: { payoutSchedule: "manual" } });
     await recordPaymentAudit(
-      { event: "PAYOUTS_HELD", payoutAccount: account._id, landlord: account.landlord, before: { payoutSchedule: account.payoutSchedule }, after: { payoutSchedule: "manual" }, metadata: { reason } },
+      {
+        event: "PAYOUTS_HELD",
+        payoutAccount: account._id,
+        landlord: account.landlord,
+        before: { payoutSchedule: account.payoutSchedule },
+        after: { payoutSchedule: "manual" },
+        metadata: { reason },
+      },
       ctx,
     );
   }
@@ -346,7 +366,13 @@ const requestBankChange = async (landlordId, password, ctx) => {
   const code = generateOTP();
   await PayoutAccount.updateOne(
     { _id: account._id },
-    { $set: { "bankChange.codeHash": await hashOTP(code), "bankChange.codeExpiresAt": new Date(Date.now() + CODE_TTL_MS), "bankChange.attempts": 0 } },
+    {
+      $set: {
+        "bankChange.codeHash": await hashOTP(code),
+        "bankChange.codeExpiresAt": new Date(Date.now() + CODE_TTL_MS),
+        "bankChange.attempts": 0,
+      },
+    },
   );
   await recordPaymentAudit({ event: "BANK_CHANGE_CODE_SENT", payoutAccount: account._id, landlord: landlordId }, ctx);
   await notify.sendBankChangeCode(landlord.email, code);
@@ -399,7 +425,13 @@ const confirmBankChange = async (landlordId, code, ctx) => {
     },
   );
   await recordPaymentAudit(
-    { event: "BANK_CHANGE_AUTHORIZED", payoutAccount: account._id, landlord: landlordId, before, after: { status: "pending", payoutSchedule: "manual", payoutsHeldUntil: heldUntil } },
+    {
+      event: "BANK_CHANGE_AUTHORIZED",
+      payoutAccount: account._id,
+      landlord: landlordId,
+      before,
+      after: { status: "pending", payoutSchedule: "manual", payoutsHeldUntil: heldUntil },
+    },
     ctx,
   );
 
@@ -432,7 +464,14 @@ const syncAccountStatus = async (accountId, ctx) => {
       { $set: { status: "disabled", statusBeforeDisabled: account.status, payoutSchedule: "manual" } },
     );
     await recordPaymentAudit(
-      { event: "PAYOUT_ACCOUNT_DISABLED", payoutAccount: account._id, landlord: account.landlord, before: { status: account.status }, after: { status: "disabled" }, metadata: { payoutsStatus: remote.payoutsStatus } },
+      {
+        event: "PAYOUT_ACCOUNT_DISABLED",
+        payoutAccount: account._id,
+        landlord: account.landlord,
+        before: { status: account.status },
+        after: { status: "disabled" },
+        metadata: { payoutsStatus: remote.payoutsStatus },
+      },
       ctx,
     );
     await notify.alertAdmins("Payout account disabled", [
@@ -445,7 +484,13 @@ const syncAccountStatus = async (accountId, ctx) => {
     const restoredStatus = account.statusBeforeDisabled || "pending";
     await PayoutAccount.updateOne({ _id: account._id }, { $set: { status: restoredStatus, statusBeforeDisabled: null } });
     await recordPaymentAudit(
-      { event: "PAYOUT_ACCOUNT_REENABLED", payoutAccount: account._id, landlord: account.landlord, before: { status: "disabled" }, after: { status: restoredStatus } },
+      {
+        event: "PAYOUT_ACCOUNT_REENABLED",
+        payoutAccount: account._id,
+        landlord: account.landlord,
+        before: { status: "disabled" },
+        after: { status: restoredStatus },
+      },
       ctx,
     );
     // Payouts stay manual; the hourly job restores them if it's verified and not held.
@@ -470,4 +515,3 @@ module.exports = {
   isHeld,
   HOLD_MS,
 };
-

@@ -15,33 +15,21 @@ const DUPLICATE_KEY = 11000;
  * counter document for the whole transaction.
  */
 const nextSequence = async (name, seedFromExisting = async () => 0) => {
-  const existing = await Counter.findOneAndUpdate(
-    { _id: name },
-    { $inc: { seq: 1 } },
-    { returnDocument: "after" },
-  );
+  const existing = await Counter.findOneAndUpdate({ _id: name }, { $inc: { seq: 1 } }, { returnDocument: "after" });
   if (existing) return existing.seq;
 
   // First use: seed from data. $max keeps a higher value if a concurrent
   // request seeded (and maybe incremented) first.
   const seed = Number(await seedFromExisting()) || 0;
   try {
-    await Counter.updateOne(
-      { _id: name },
-      { $max: { seq: seed } },
-      { upsert: true },
-    );
+    await Counter.updateOne({ _id: name }, { $max: { seq: seed } }, { upsert: true });
   } catch (err) {
     // Two upserts racing on a new _id: one wins, the other gets a
     // duplicate-key error. The document exists either way.
     if (err.code !== DUPLICATE_KEY) throw err;
   }
 
-  const next = await Counter.findOneAndUpdate(
-    { _id: name },
-    { $inc: { seq: 1 } },
-    { returnDocument: "after", upsert: true },
-  );
+  const next = await Counter.findOneAndUpdate({ _id: name }, { $inc: { seq: 1 } }, { returnDocument: "after", upsert: true });
   return next.seq;
 };
 
@@ -58,11 +46,7 @@ const maxNumericSuffix = async (Model, field, prefix) => {
         max: {
           $max: {
             $toLong: {
-              $substrCP: [
-                `$${field}`,
-                prefix.length,
-                { $subtract: [{ $strLenCP: `$${field}` }, prefix.length] },
-              ],
+              $substrCP: [`$${field}`, prefix.length, { $subtract: [{ $strLenCP: `$${field}` }, prefix.length] }],
             },
           },
         },

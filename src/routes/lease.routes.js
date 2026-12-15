@@ -14,11 +14,7 @@ const {
 const protect = require("../middleware/protect");
 const restrictTo = require("../middleware/restrictTo");
 const validate = require("../middleware/validate");
-const {
-  createLeaseRules,
-  renewLeaseRules,
-  terminateLeaseRules,
-} = require("../validators/lease.validator");
+const { createLeaseRules, renewLeaseRules, terminateLeaseRules } = require("../validators/lease.validator");
 const { getLeasePayments } = require("../payments/payment.routes");
 
 router.use(protect, restrictTo("landlord", "admin"));
