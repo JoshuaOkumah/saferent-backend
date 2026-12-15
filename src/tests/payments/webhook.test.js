@@ -23,10 +23,27 @@ const sentTo = (to) => transporter.sendMail.mock.calls.filter(([m]) => m.to === 
 beforeEach(async () => {
   bachs = createFakeBachs();
   stack = await createFullStack();
-  await User.create({ name: "Ops Admin", email: "admin@rentsafe.test", phone: "08000000009", password: "Admin@Test1", role: "admin", isVerified: true, accountStatus: "Active" });
+  await User.create({
+    name: "Ops Admin",
+    email: "admin@rentsafe.test",
+    phone: "08000000009",
+    password: "Admin@Test1",
+    role: "admin",
+    isVerified: true,
+    accountStatus: "Active",
+  });
   await Lease.updateOne(
     { _id: stack.lease._id },
-    { $set: { status: "Active", rentAmount: 850000, paymentFrequency: "Monthly", rentDueDay: 1, startDate: new Date("2027-01-01"), endDate: new Date("2027-12-31") } },
+    {
+      $set: {
+        status: "Active",
+        rentAmount: 850000,
+        paymentFrequency: "Monthly",
+        rentDueDay: 1,
+        startDate: new Date("2027-01-01"),
+        endDate: new Date("2027-12-31"),
+      },
+    },
   );
   const res = await api.post("/api/payments/checkout", { leaseId: stack.lease._id, period: "2027-01-01" }, stack.tenantToken);
   payment = await Payment.findById(res.body.data._id);
@@ -157,7 +174,11 @@ describe("transitions", () => {
     return charge;
   };
   const payoutPaid = (extra = {}) =>
-    event("payout.paid", { withdrawal_id: `wd_${Date.now()}`, amount: "67291.66", withdrawal_fee: "50.00", ...extra }, { account: payment.landlordAccountId });
+    event(
+      "payout.paid",
+      { withdrawal_id: `wd_${Date.now()}`, amount: "67291.66", withdrawal_fee: "50.00", ...extra },
+      { account: payment.landlordAccountId },
+    );
 
   test("pending → paid → paid_out on payout.paid", async () => {
     await payIt();
@@ -170,7 +191,10 @@ describe("transitions", () => {
 
   test("out of order: a late checkout.expired never undoes a payment", async () => {
     await payIt();
-    const res = await deliver(app, event("checkout.expired", { checkout_id: payment.bachsCheckoutId, metadata: { paymentId: String(payment._id) } }));
+    const res = await deliver(
+      app,
+      event("checkout.expired", { checkout_id: payment.bachsCheckoutId, metadata: { paymentId: String(payment._id) } }),
+    );
     expect(res.status).toBe(200);
     expect((await reload()).status).toBe("paid");
   });
@@ -225,7 +249,10 @@ describe("transitions", () => {
 
   test("payout.failed emails the landlord and alerts the admin", async () => {
     await payIt();
-    const res = await deliver(app, event("payout.failed", { withdrawal_id: "wd_f1", error: "Account closed" }, { account: payment.landlordAccountId }));
+    const res = await deliver(
+      app,
+      event("payout.failed", { withdrawal_id: "wd_f1", error: "Account closed" }, { account: payment.landlordAccountId }),
+    );
     expect(res.body.result).toBe("recorded");
     expect(sentTo(stack.landlord.email)).toContain("A payout to your bank failed");
     expect(sentTo("admin@rentsafe.test")).toContain("[RentSafe payments] Payout failed");
@@ -237,7 +264,9 @@ describe("transitions", () => {
     await deliver(app, transferCreated(payment));
     await deliver(app, payoutPaid());
     const events = (await PaymentAudit.find({ payment: payment._id }).sort({ createdAt: 1 })).map((a) => a.event);
-    expect(events).toEqual(expect.arrayContaining(["PAYMENT_CREATED", "CHECKOUT_CREATED", "PAYMENT_PAID", "SHARE_TRANSFERRED", "PAYMENT_PAID_OUT"]));
+    expect(events).toEqual(
+      expect.arrayContaining(["PAYMENT_CREATED", "CHECKOUT_CREATED", "PAYMENT_PAID", "SHARE_TRANSFERRED", "PAYMENT_PAID_OUT"]),
+    );
   });
 
   test("PaymentAudit is append-only", async () => {

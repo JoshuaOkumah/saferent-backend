@@ -19,15 +19,7 @@ const unitSchema = new mongoose.Schema(
     },
     unitType: {
       type: String,
-      enum: [
-        "Single Room",
-        "Self Contain",
-        "1 Bedroom",
-        "2 Bedroom",
-        "3 Bedroom",
-        "Shop",
-        "Office",
-      ],
+      enum: ["Single Room", "Self Contain", "1 Bedroom", "2 Bedroom", "3 Bedroom", "Shop", "Office"],
       required: [true, "Unit type is required"],
     },
     bedrooms: {

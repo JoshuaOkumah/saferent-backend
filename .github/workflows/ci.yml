@@ -1,6 +1,6 @@
 name: CI
 
-# The full Jest suite on every push and pull request. The tests start their
+# A Prettier format check and the full Jest suite on every push and pull request. The tests start their
 # own in-memory MongoDB replica set (mongodb-memory-server) and mock email,
 # Cloudinary, the PDF generator and payments, so no services or secrets are
 # needed.
@@ -37,6 +37,9 @@ jobs:
 
       - name: Install
         run: npm ci
+
+      - name: Format check
+        run: npm run format:check
 
       - name: Test
         run: npm test

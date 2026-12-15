@@ -5,22 +5,11 @@ const Property = require("../models/Property");
 const RentalAgreement = require("../models/RentalAgreement");
 const ApiError = require("../utils/ApiError");
 const User = require("../models/User");
-const {
-  createLeaseWithAgreement,
-  assertLandlordPayoutAccount,
-} = require("../services/agreement.service");
-const {
-  sendEmail,
-  agreementToSignEmailHTML,
-  agreementSignUrl,
-} = require("../utils/sendEmail");
+const { createLeaseWithAgreement, assertLandlordPayoutAccount } = require("../services/agreement.service");
+const { sendEmail, agreementToSignEmailHTML, agreementSignUrl } = require("../utils/sendEmail");
 const { voidAgreement } = require("../services/agreement.service");
 const { logActivity } = require("../services/activityLog.service");
-const {
-  getActiveLeaseForUnit,
-  hasOverlappingLease,
-  findLeaseForUser,
-} = require("../services/lease.service");
+const { getActiveLeaseForUnit, hasOverlappingLease, findLeaseForUser } = require("../services/lease.service");
 
 // ─── POST /api/leases ─────────────────────────────────────────────────────────
 // const createLease = async (req, res) => {
@@ -198,18 +187,15 @@ const createLease = async (req, res) => {
 
   const tenant = await Tenant.findOne({ _id: tenantId, owner: req.user.id });
   if (!tenant) throw new ApiError(404, "Tenant not found");
-  if (tenant.status === "Archived")
-    throw new ApiError(400, "Cannot create a lease for an archived tenant");
-  if (tenant.status === "Blacklisted")
-    throw new ApiError(400, "Cannot create a lease for a blacklisted tenant");
+  if (tenant.status === "Archived") throw new ApiError(400, "Cannot create a lease for an archived tenant");
+  if (tenant.status === "Blacklisted") throw new ApiError(400, "Cannot create a lease for a blacklisted tenant");
 
   const property = await Property.findOne({
     _id: propertyId,
     owner: req.user.id,
   });
   if (!property) throw new ApiError(404, "Property not found");
-  if (property.status === "Archived")
-    throw new ApiError(400, "Cannot create a lease on an archived property");
+  if (property.status === "Archived") throw new ApiError(400, "Cannot create a lease on an archived property");
 
   const unit = await Unit.findOne({
     _id: unitId,
@@ -217,20 +203,15 @@ const createLease = async (req, res) => {
     owner: req.user.id,
   });
   if (!unit) throw new ApiError(404, "Unit not found in this property");
-  if (unit.isArchived)
-    throw new ApiError(400, "Cannot create a lease on an archived unit");
+  if (unit.isArchived) throw new ApiError(400, "Cannot create a lease on an archived unit");
 
   const OCCUPIED = "This unit is already occupied. Terminate the existing lease first.";
-  const IN_PROGRESS =
-    "A lease is already in progress for this unit. Complete or cancel it first.";
+  const IN_PROGRESS = "A lease is already in progress for this unit. Complete or cancel it first.";
   const TENANT_BUSY = "This tenant already has an active or pending lease.";
 
   if (unit.status === "Occupied") throw new ApiError(400, OCCUPIED);
   if (unit.status === "Under Maintenance") {
-    throw new ApiError(
-      400,
-      "This unit is under maintenance and cannot be leased.",
-    );
+    throw new ApiError(400, "This unit is under maintenance and cannot be leased.");
   }
 
   if (await getActiveLeaseForUnit(unitId)) throw new ApiError(400, IN_PROGRESS);
@@ -238,16 +219,9 @@ const createLease = async (req, res) => {
   const tenantLease = { tenant: tenantId, status: { $in: ["Active", "Pending"] } };
   if (await Lease.findOne(tenantLease)) throw new ApiError(400, TENANT_BUSY);
 
-  const overlap = await hasOverlappingLease(
-    unitId,
-    new Date(startDate),
-    new Date(endDate),
-  );
+  const overlap = await hasOverlappingLease(unitId, new Date(startDate), new Date(endDate));
   if (overlap) {
-    throw new ApiError(
-      400,
-      "Lease dates overlap with an existing lease for this unit.",
-    );
+    throw new ApiError(400, "Lease dates overlap with an existing lease for this unit.");
   }
 
   // Pending until both parties sign; the unit is not touched until then.
@@ -293,11 +267,7 @@ const createLease = async (req, res) => {
       if (claimed.matchedCount === 0) {
         throw new ApiError(400, "This unit is no longer available");
       }
-      await Tenant.updateOne(
-        { _id: tenantId },
-        { $currentDate: { updatedAt: true } },
-        { session },
-      );
+      await Tenant.updateOne({ _id: tenantId }, { $currentDate: { updatedAt: true } }, { session });
       const onUnit = await Lease.findOne({
         unit: unitId,
         status: { $in: ["Active", "Pending"] },
@@ -328,8 +298,7 @@ const createLease = async (req, res) => {
 
   res.status(201).json({
     success: true,
-    message:
-      "Lease created. Agreement must be signed by both parties before the unit is occupied.",
+    message: "Lease created. Agreement must be signed by both parties before the unit is occupied.",
     data: populated,
     agreement: {
       agreementReference: agreement?.agreementReference,
@@ -340,14 +309,7 @@ const createLease = async (req, res) => {
 
 // ─── GET /api/leases ──────────────────────────────────────────────────────────
 const getLeases = async (req, res) => {
-  const {
-    page = 1,
-    limit = 10,
-    status,
-    propertyId,
-    unitId,
-    tenantId,
-  } = req.query;
+  const { page = 1, limit = 10, status, propertyId, unitId, tenantId } = req.query;
 
   const filter = { landlord: req.user.id };
   if (status) filter.status = status;
@@ -466,10 +428,7 @@ const terminateLease = async (req, res) => {
 
   const terminableStatuses = ["Active", "Pending"];
   if (!terminableStatuses.includes(lease.status)) {
-    throw new ApiError(
-      400,
-      `Cannot terminate a lease with status: ${lease.status}`,
-    );
+    throw new ApiError(400, `Cannot terminate a lease with status: ${lease.status}`);
   }
 
   const wasActive = lease.status === "Active"; // ← capture BEFORE mutating
@@ -524,9 +483,7 @@ const terminateLease = async (req, res) => {
 
   res.status(200).json({
     success: true,
-    message: wasActive
-      ? "Lease terminated. Unit is now vacant."
-      : "Pending lease terminated. Unit remains vacant.",
+    message: wasActive ? "Lease terminated. Unit is now vacant." : "Pending lease terminated. Unit remains vacant.",
   });
 };
 
@@ -548,14 +505,10 @@ const renewLease = async (req, res) => {
 
   // Only active leases can be renewed
   if (oldLease.status !== "Active") {
-    throw new ApiError(
-      400,
-      `Only active leases can be renewed. This lease is ${oldLease.status}.`,
-    );
+    throw new ApiError(400, `Only active leases can be renewed. This lease is ${oldLease.status}.`);
   }
 
-  const RENEWAL_IN_PROGRESS =
-    "This lease already has a renewal awaiting signatures. Cancel it before starting another.";
+  const RENEWAL_IN_PROGRESS = "This lease already has a renewal awaiting signatures. Cancel it before starting another.";
   const pendingRenewal = await Lease.findOne({
     renewedFrom: oldLease._id,
     status: { $in: ["Draft", "Pending"] },
@@ -563,22 +516,12 @@ const renewLease = async (req, res) => {
   if (pendingRenewal) throw new ApiError(400, RENEWAL_IN_PROGRESS);
 
   // Rent goes to the landlord's verified payout account.
-  const landlord = await assertLandlordPayoutAccount(
-    await User.findById(req.user.id),
-  );
+  const landlord = await assertLandlordPayoutAccount(await User.findById(req.user.id));
 
   // Check new dates don't overlap with any other lease on the unit (excluding this one)
-  const overlap = await hasOverlappingLease(
-    oldLease.unit,
-    new Date(startDate),
-    new Date(endDate),
-    oldLease._id,
-  );
+  const overlap = await hasOverlappingLease(oldLease.unit, new Date(startDate), new Date(endDate), oldLease._id);
   if (overlap) {
-    throw new ApiError(
-      400,
-      "New lease dates overlap with another existing lease for this unit.",
-    );
+    throw new ApiError(400, "New lease dates overlap with another existing lease for this unit.");
   }
 
   const [tenant, property, unit] = await Promise.all([
@@ -619,11 +562,7 @@ const renewLease = async (req, res) => {
     // Two renewals of one lease at once: both write the unit, so one retries
     // and its re-check then sees the other's renewal.
     guard: async (session) => {
-      await Unit.updateOne(
-        { _id: oldLease.unit },
-        { $currentDate: { updatedAt: true } },
-        { session },
-      );
+      await Unit.updateOne({ _id: oldLease.unit }, { $currentDate: { updatedAt: true } }, { session });
       const current = await Lease.findById(oldLease._id).session(session);
       if (!current || current.status !== "Active") {
         throw new ApiError(400, "This lease is no longer active, so it can't be renewed.");
@@ -679,8 +618,7 @@ const renewLease = async (req, res) => {
 
   res.status(201).json({
     success: true,
-    message:
-      "Renewal created. It becomes active once you and the tenant have both signed its agreement.",
+    message: "Renewal created. It becomes active once you and the tenant have both signed its agreement.",
     data: populated,
     agreement: {
       agreementReference: agreement?.agreementReference,
@@ -730,10 +668,7 @@ const cancelLease = async (req, res) => {
   if (!lease) throw new ApiError(404, "Lease not found");
 
   if (!["Draft", "Pending"].includes(lease.status)) {
-    throw new ApiError(
-      400,
-      "Only Draft or Pending leases can be cancelled. Use terminate for active leases.",
-    );
+    throw new ApiError(400, "Only Draft or Pending leases can be cancelled. Use terminate for active leases.");
   }
 
   lease.status = "Cancelled";
@@ -769,9 +704,7 @@ const getExpiringLeases = async (req, res) => {
 
   // Tag each lease with how many days remaining
   const tagged = leases.map((l) => {
-    const daysLeft = Math.ceil(
-      (new Date(l.endDate) - now) / (1000 * 60 * 60 * 24),
-    );
+    const daysLeft = Math.ceil((new Date(l.endDate) - now) / (1000 * 60 * 60 * 24));
     return { ...l.toObject(), daysLeft };
   });
 

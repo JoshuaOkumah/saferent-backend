@@ -35,13 +35,7 @@ const passwordResetEmailHTML = (otp) => `
   </div>
 `;
 
-const tenantInvitationEmailHTML = ({
-  landlordName,
-  propertyName,
-  unitNumber,
-  activationUrl,
-  tenantFirstName,
-}) => `
+const tenantInvitationEmailHTML = ({ landlordName, propertyName, unitNumber, activationUrl, tenantFirstName }) => `
   <div style="font-family: Arial, sans-serif; max-width: 520px; margin: 0 auto; padding: 32px; background: #f9f9f9; border-radius: 8px;">
     <h2 style="color: #1a1a1a; margin-bottom: 8px;">Welcome to RentSafe</h2>
     <p style="color: #555; font-size: 15px;">Hi ${tenantFirstName},</p>
@@ -121,8 +115,7 @@ const agreementToSignEmailHTML = ({
 `;
 
 /** Where a tenant reads and signs a particular lease's agreement. */
-const agreementSignUrl = (leaseId) =>
-  `${process.env.CLIENT_URL}/home/agreement?lease=${leaseId}`;
+const agreementSignUrl = (leaseId) => `${process.env.CLIENT_URL}/home/agreement?lease=${leaseId}`;
 
 module.exports = {
   sendEmail,

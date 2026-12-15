@@ -1,14 +1,5 @@
-const {
-  numberToWords,
-  toNairaWords,
-} = require("../../../src/utils/numberToWords");
-const {
-  sha256,
-  generateSignatureHash,
-  generateSignatureId,
-  formatDateLong,
-  formatDateShort,
-} = require("../../../src/utils/crypto");
+const { numberToWords, toNairaWords } = require("../../../src/utils/numberToWords");
+const { sha256, generateSignatureHash, generateSignatureId, formatDateLong, formatDateShort } = require("../../../src/utils/crypto");
 const validatePassword = require("../../../src/utils/validatePassword");
 const ApiError = require("../../../src/utils/ApiError");
 const { generateToken, verifyToken } = require("../../../src/utils/jwt");
@@ -64,9 +55,7 @@ describe("numberToWords utility", () => {
   });
 
   test("toNairaWords: naira and kobo", () => {
-    expect(toNairaWords(70833.33)).toBe(
-      "Seventy Thousand Eight Hundred and Thirty Three Naira and Thirty Three Kobo Only",
-    );
+    expect(toNairaWords(70833.33)).toBe("Seventy Thousand Eight Hundred and Thirty Three Naira and Thirty Three Kobo Only");
   });
 
   test("small day counts are unchanged", () => {
@@ -103,9 +92,7 @@ describe("crypto utilities", () => {
   });
 
   test("generateSignatureId produces unique values", () => {
-    const ids = new Set(
-      Array.from({ length: 100 }, () => generateSignatureId("landlord")),
-    );
+    const ids = new Set(Array.from({ length: 100 }, () => generateSignatureId("landlord")));
     expect(ids.size).toBe(100);
   });
 
@@ -209,11 +196,7 @@ describe("JWT utilities", () => {
   });
 
   test("verifyToken throws on expired token", () => {
-    const expired = require("jsonwebtoken").sign(
-      payload,
-      process.env.JWT_SECRET,
-      { expiresIn: "0s" },
-    );
+    const expired = require("jsonwebtoken").sign(payload, process.env.JWT_SECRET, { expiresIn: "0s" });
     expect(() => verifyToken(expired)).toThrow();
   });
 });

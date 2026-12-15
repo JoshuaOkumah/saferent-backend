@@ -101,9 +101,7 @@ describe("POST /api/auth/login", () => {
   });
 
   test("failed attempts reset to 0 on successful login", async () => {
-    const user = await User.findById(landlord._id).select(
-      "+failedLoginAttempts",
-    );
+    const user = await User.findById(landlord._id).select("+failedLoginAttempts");
     user.failedLoginAttempts = 3;
     await user.save();
 
@@ -112,9 +110,7 @@ describe("POST /api/auth/login", () => {
       password: "Landlord@Test1",
     });
 
-    const updated = await User.findById(landlord._id).select(
-      "+failedLoginAttempts",
-    );
+    const updated = await User.findById(landlord._id).select("+failedLoginAttempts");
     expect(updated.failedLoginAttempts).toBe(0);
   });
 });

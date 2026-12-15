@@ -77,7 +77,9 @@ const firstDueDate = (startDate, rentDueDay) => {
  * or without " State"; the FCT is a territory, not a state.
  */
 const stateFor = (state) => {
-  const name = String(state || "").trim().replace(/\s+State$/i, "");
+  const name = String(state || "")
+    .trim()
+    .replace(/\s+State$/i, "");
   if (/^(fct|federal capital territory|abuja)$/i.test(name)) {
     return { name: "Federal Capital Territory", isTerritory: true };
   }
@@ -88,14 +90,7 @@ const stateFor = (state) => {
  * Build the complete placeholder map from lease + related data.
  * Every blank in the templates is represented here.
  */
-const buildPlaceholders = ({
-  lease,
-  landlord,
-  tenant,
-  property,
-  unit,
-  agreementReference,
-}) => {
+const buildPlaceholders = ({ lease, landlord, tenant, property, unit, agreementReference }) => {
   const startDate = new Date(lease.startDate);
   const endDate = new Date(lease.endDate);
 
@@ -161,12 +156,8 @@ const buildPlaceholders = ({
     "{{rentAmountInWords}}": toNairaWords(lease.rentAmount),
     "{{monthlyAmount}}": `₦${monthlyAmount.toLocaleString("en-NG")}`,
     "{{monthlyAmountInWords}}": toNairaWords(monthlyAmount),
-    "{{securityDeposit}}": lease.securityDeposit
-      ? `₦${lease.securityDeposit.toLocaleString("en-NG")}`
-      : "N/A",
-    "{{serviceCharge}}": lease.serviceCharge
-      ? `₦${lease.serviceCharge.toLocaleString("en-NG")}`
-      : "N/A",
+    "{{securityDeposit}}": lease.securityDeposit ? `₦${lease.securityDeposit.toLocaleString("en-NG")}` : "N/A",
+    "{{serviceCharge}}": lease.serviceCharge ? `₦${lease.serviceCharge.toLocaleString("en-NG")}` : "N/A",
     "{{rentDueDay}}": lease.rentDueDay.toString(),
     "{{rentDueDayOrdinal}}": ordinal(lease.rentDueDay),
     "{{firstRentDueDate}}": formatDateShort(firstDueDate(startDate, lease.rentDueDay)),
@@ -239,11 +230,7 @@ const applyPlaceholders = (xml, placeholders) => {
   return result;
 };
 
-const escapeXml = (value) =>
-  String(value)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
+const escapeXml = (value) => String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /**
  * Fill "Label: ______". An empty value keeps the blank line, so a missing
@@ -304,19 +291,14 @@ const applyTerms = (xml, placeholders) => {
     })
     // 3.5 grace period: monthly says five days, bi-annual seven, in words and
     // again in figures; both come from the lease.
-    .replace(
-      /grace period of (?:five \(5\)|seven \(7\)) days/g,
-      () => `grace period of ${placeholders["{{gracePeriodInWords}}"]}`,
-    )
+    .replace(/grace period of (?:five \(5\)|seven \(7\)) days/g, () => `grace period of ${placeholders["{{gracePeriodInWords}}"]}`)
     .replace(
       /Failure to pay within 7 days of the due date/g,
-      () => `Failure to pay within ${placeholders["{{gracePeriodDays}}"]} day${placeholders["{{gracePeriodDays}}"] === "1" ? "" : "s"} of the due date`,
+      () =>
+        `Failure to pay within ${placeholders["{{gracePeriodDays}}"]} day${placeholders["{{gracePeriodDays}}"] === "1" ? "" : "s"} of the due date`,
     )
     // 6.2
-    .replace(
-      /not exceeding ₦_{3,} in value/g,
-      `not exceeding ${placeholders["{{minorRepairsLimit}}"]} in value`,
-    );
+    .replace(/not exceeding ₦_{3,} in value/g, `not exceeding ${placeholders["{{minorRepairsLimit}}"]} in value`);
 
   return result;
 };
@@ -398,20 +380,10 @@ const applySequentialBlanks = (xml, placeholders) => {
   // bi-annual templates) are the instalment.
   let amountBlanks = 0;
   result = result
-    .replace(/₦_{10,}/g, () =>
-      amountBlanks++ === 0
-        ? placeholders["{{rentAmount}}"]
-        : placeholders["{{instalmentAmount}}"],
-    )
-    .replace(
-      /\(in words: _{10,} Naira only\)/g,
-      `(in words: ${placeholders["{{rentAmountInWords}}"]})`,
-    )
+    .replace(/₦_{10,}/g, () => (amountBlanks++ === 0 ? placeholders["{{rentAmount}}"] : placeholders["{{instalmentAmount}}"]))
+    .replace(/\(in words: _{10,} Naira only\)/g, `(in words: ${placeholders["{{rentAmountInWords}}"]})`)
     // Monthly and bi-annual templates: "(_______________ Naira only)"
-    .replace(
-      /\(_{10,} Naira only\)/g,
-      `(${placeholders["{{rentAmountInWords}}"]})`,
-    );
+    .replace(/\(_{10,} Naira only\)/g, `(${placeholders["{{rentAmountInWords}}"]})`);
 
   return result;
 };
@@ -439,11 +411,7 @@ const WINDOWS_SOFFICE = [
  * The LibreOffice executable: LIBREOFFICE_PATH if set, else a standard
  * Windows install, else `libreoffice` from the PATH (Linux, macOS, Docker).
  */
-const libreOfficeCommand = ({
-  env = process.env,
-  platform = process.platform,
-  exists = fs.existsSync,
-} = {}) => {
+const libreOfficeCommand = ({ env = process.env, platform = process.platform, exists = fs.existsSync } = {}) => {
   if (env.LIBREOFFICE_PATH) return env.LIBREOFFICE_PATH;
   if (platform === "win32") {
     const found = WINDOWS_SOFFICE.find((p) => exists(p));
@@ -460,14 +428,7 @@ const libreOfficeCommand = ({
  * Returns { buffer, documentHash, pdfChecksum, generatedAt, agreementType }.
  * Onboarding renders before its transaction and uploads after it commits.
  */
-const renderAgreementPDF = async ({
-  lease,
-  landlord,
-  tenant,
-  property,
-  unit,
-  agreementReference,
-}) => {
+const renderAgreementPDF = async ({ lease, landlord, tenant, property, unit, agreementReference }) => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "rentsafe-"));
 
   try {
@@ -483,23 +444,17 @@ const renderAgreementPDF = async ({
       agreementReference,
     });
     const filledDocxPath = path.join(tmpDir, "filled.docx");
-    fs.writeFileSync(
-      filledDocxPath,
-      fillDocx(fs.readFileSync(selectTemplate(lease.paymentFrequency)), placeholders),
-    );
+    fs.writeFileSync(filledDocxPath, fillDocx(fs.readFileSync(selectTemplate(lease.paymentFrequency)), placeholders));
 
     // ── 2. Convert to PDF via LibreOffice ─────────────────────────────────
-    execFileSync(
-      libreOfficeCommand(),
-      ["--headless", "--convert-to", "pdf", "--outdir", tmpDir, filledDocxPath],
-      { stdio: "pipe", timeout: 30000 },
-    );
+    execFileSync(libreOfficeCommand(), ["--headless", "--convert-to", "pdf", "--outdir", tmpDir, filledDocxPath], {
+      stdio: "pipe",
+      timeout: 30000,
+    });
 
     const pdfPath = path.join(tmpDir, "filled.pdf");
     if (!fs.existsSync(pdfPath)) {
-      throw new Error(
-        "LibreOffice PDF conversion failed — output file not found",
-      );
+      throw new Error("LibreOffice PDF conversion failed — output file not found");
     }
 
     // ── 3. Hash the PDF ───────────────────────────────────────────────────
@@ -528,10 +483,7 @@ const renderAgreementPDF = async ({
  * Upload a rendered agreement PDF to Cloudinary.
  * Returns the `cloudinary` metadata stored on the agreement version.
  */
-const uploadAgreementPDF = async (
-  buffer,
-  { agreementReference, paymentFrequency },
-) => {
+const uploadAgreementPDF = async (buffer, { agreementReference, paymentFrequency }) => {
   const result = await new Promise((resolve, reject) => {
     cloudinary.uploader
       .upload_stream(

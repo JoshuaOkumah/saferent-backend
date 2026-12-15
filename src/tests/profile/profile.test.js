@@ -35,32 +35,20 @@ describe("Profile Endpoints", () => {
 
   describe("PUT /api/profile", () => {
     test("200 — updates name and phone", async () => {
-      const res = await api.put(
-        "/api/profile",
-        { name: "Updated Name", phone: "08099001122" },
-        token,
-      );
+      const res = await api.put("/api/profile", { name: "Updated Name", phone: "08099001122" }, token);
       expect(res.status).toBe(200);
       expect(res.body.data.name).toBe("Updated Name");
       expect(res.body.data.phone).toBe("08099001122");
     });
 
     test("200 — updates address", async () => {
-      const res = await api.put(
-        "/api/profile",
-        { address: "No 5 Test Road" },
-        token,
-      );
+      const res = await api.put("/api/profile", { address: "No 5 Test Road" }, token);
       expect(res.status).toBe(200);
       expect(res.body.data.address).toBe("No 5 Test Road");
     });
 
     test("400 — no valid fields provided", async () => {
-      const res = await api.put(
-        "/api/profile",
-        { role: "admin", isVerified: true },
-        token,
-      );
+      const res = await api.put("/api/profile", { role: "admin", isVerified: true }, token);
       expect(res.status).toBe(400);
       expect(res.body.message).toMatch(/no valid fields/i);
     });

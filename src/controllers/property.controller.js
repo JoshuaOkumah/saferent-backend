@@ -7,16 +7,7 @@ const { logActivity } = require("../services/activityLog.service");
 
 // ─── POST /api/properties ─────────────────────────────────────────────────────
 const createProperty = async (req, res) => {
-  const {
-    name,
-    propertyType,
-    address,
-    city,
-    state,
-    country,
-    description,
-    amenities,
-  } = req.body;
+  const { name, propertyType, address, city, state, country, description, amenities } = req.body;
 
   const property = await Property.create({
     owner: req.user.id,
@@ -47,14 +38,7 @@ const createProperty = async (req, res) => {
 
 // ─── GET /api/properties ──────────────────────────────────────────────────────
 const getProperties = async (req, res) => {
-  const {
-    page = 1,
-    limit = 10,
-    search,
-    state,
-    propertyType,
-    status = "Active",
-  } = req.query;
+  const { page = 1, limit = 10, search, state, propertyType, status = "Active" } = req.query;
 
   const filter = { owner: req.user.id };
 
@@ -72,10 +56,7 @@ const getProperties = async (req, res) => {
   const skip = (Number(page) - 1) * Number(limit);
 
   const [properties, total] = await Promise.all([
-    Property.find(filter)
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(Number(limit)),
+    Property.find(filter).sort({ createdAt: -1 }).skip(skip).limit(Number(limit)),
     Property.countDocuments(filter),
   ]);
 
@@ -128,10 +109,7 @@ const updateProperty = async (req, res) => {
   if (!property) throw new ApiError(404, "Property not found");
 
   if (updates.status === "Archived") {
-    throw new ApiError(
-      400,
-      "To archive a property use DELETE /api/properties/:id",
-    );
+    throw new ApiError(400, "To archive a property use DELETE /api/properties/:id");
   }
 
   Object.assign(property, updates);
@@ -173,10 +151,7 @@ const archiveProperty = async (req, res) => {
   });
 
   if (occupiedUnits > 0) {
-    throw new ApiError(
-      400,
-      `Cannot archive property with ${occupiedUnits} occupied unit(s). Vacate all tenants first.`,
-    );
+    throw new ApiError(400, `Cannot archive property with ${occupiedUnits} occupied unit(s). Vacate all tenants first.`);
   }
 
   property.status = "Archived";

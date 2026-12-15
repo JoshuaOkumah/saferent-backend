@@ -16,9 +16,7 @@ const upload = (folder = "rentsafe/misc") => {
     params: {
       folder,
       allowed_formats: ["jpg", "jpeg", "png", "webp"],
-      transformation: [
-        { width: 400, height: 400, crop: "fill", gravity: "face" },
-      ],
+      transformation: [{ width: 400, height: 400, crop: "fill", gravity: "face" }],
     },
   });
 

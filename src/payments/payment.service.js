@@ -127,7 +127,11 @@ const settleRecoveries = async (payment, session, { reserved = true } = {}) => {
 /** A refunded or lost payment gives back what it had recovered: those debts are owed again. */
 const reopenRecoveries = async (payment, session) => {
   for (const r of payment.recoveries || []) {
-    await LandlordDebt.updateOne({ _id: r.debt }, { $inc: { remaining: r.amount }, $set: { status: "open", settledAt: null } }, { session });
+    await LandlordDebt.updateOne(
+      { _id: r.debt },
+      { $inc: { remaining: r.amount }, $set: { status: "open", settledAt: null } },
+      { session },
+    );
   }
 };
 
@@ -170,8 +174,7 @@ const recordDebt = async (payment, reason, amount, ctx, session) => {
 const isDoc = (v) => Boolean(v && typeof v === "object" && v._id && !(v instanceof mongoose.Types.ObjectId));
 const tenantRef = (t) => (isDoc(t) ? { _id: t._id, firstName: t.firstName, lastName: t.lastName } : t);
 const unitRef = (u) => (isDoc(u) ? { _id: u._id, unitNumber: u.unitNumber } : u);
-const propertyRef = (lease) =>
-  isDoc(lease) && isDoc(lease.property) ? { _id: lease.property._id, name: lease.property.name } : null;
+const propertyRef = (lease) => (isDoc(lease) && isDoc(lease.property) ? { _id: lease.property._id, name: lease.property.name } : null);
 
 /** Populate what the landlord and admin views name: tenant, unit and the lease's property. */
 const withNames = (docs) =>
@@ -217,7 +220,8 @@ const viewOf = (payment, role) => {
       ...(role === "admin" ? { tenantFee: a.tenantFee, total: a.total, platformFee: a.platformFee, bachsFee: a.bachsFee } : {}),
     },
     recoveries: (payment.recoveries || []).map((r) => ({ description: r.description, amount: r.amount })),
-    refund: payment.refund && payment.refund.status ? { status: payment.refund.status, owedByLandlord: payment.refund.owedByLandlord } : null,
+    refund:
+      payment.refund && payment.refund.status ? { status: payment.refund.status, owedByLandlord: payment.refund.owedByLandlord } : null,
   };
 };
 
@@ -245,7 +249,9 @@ const listPayments = async (user, query) => {
     filter.tenant = account.tenantProfile;
   }
   if (query.status) {
-    const wanted = String(query.status).split(",").map((s) => s.trim());
+    const wanted = String(query.status)
+      .split(",")
+      .map((s) => s.trim());
     // "paid" means the money was received: paid, or paid and since paid out.
     const statuses = [...new Set(wanted.flatMap((s) => (s === "paid" ? ["paid", "paid_out"] : [s])))].filter((s) =>
       Payment.STATUSES.includes(s),
@@ -263,7 +269,10 @@ const listPayments = async (user, query) => {
   const page = Math.max(1, parseInt(query.page, 10) || 1);
   const limit = Math.min(100, Math.max(1, parseInt(query.limit, 10) || 10));
   const [items, total] = await Promise.all([
-    Payment.find(filter).sort({ period: -1, createdAt: -1 }).skip((page - 1) * limit).limit(limit),
+    Payment.find(filter)
+      .sort({ period: -1, createdAt: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit),
     Payment.countDocuments(filter),
   ]);
   if (user.role !== "tenant") await withNames(items);
@@ -419,7 +428,12 @@ const createCheckout = async (user, { leaseId, period }, ctx) => {
     { new: true },
   );
   await recordPaymentAudit(
-    { event: "CHECKOUT_CREATED", payment: payment._id, landlord: payment.landlord, metadata: { checkoutId: checkout.checkoutId, methods: payment.allowedMethods } },
+    {
+      event: "CHECKOUT_CREATED",
+      payment: payment._id,
+      landlord: payment.landlord,
+      metadata: { checkoutId: checkout.checkoutId, methods: payment.allowedMethods },
+    },
     ctx,
   );
   return { payment: ready || payment, reused: false };
@@ -584,7 +598,12 @@ const onTransferCreated = async (data, ctx) => {
   if (data.currency && data.currency !== "NGN") problems.push("currency");
   if (problems.length) {
     await recordPaymentAudit(
-      { event: "TRANSFER_MISMATCH", payment: payment._id, landlord: payment.landlord, metadata: { transferId: data.transfer_id, problems } },
+      {
+        event: "TRANSFER_MISMATCH",
+        payment: payment._id,
+        landlord: payment.landlord,
+        metadata: { transferId: data.transfer_id, problems },
+      },
       ctx,
     );
     await notify.alertAdmins("Landlord share went to the wrong place", [
@@ -593,8 +612,20 @@ const onTransferCreated = async (data, ctx) => {
     ]);
     return `rejected: ${problems.join(", ")}`;
   }
-  await Payment.updateOne({ _id: payment._id, transferredAt: null }, { $set: { transferredAt: new Date(), bachsTransferId: data.transfer_id } });
-  await recordPaymentAudit({ event: "SHARE_TRANSFERRED", payment: payment._id, landlord: payment.landlord, amount: payment.amounts.landlordShare, metadata: { transferId: data.transfer_id } }, ctx);
+  await Payment.updateOne(
+    { _id: payment._id, transferredAt: null },
+    { $set: { transferredAt: new Date(), bachsTransferId: data.transfer_id } },
+  );
+  await recordPaymentAudit(
+    {
+      event: "SHARE_TRANSFERRED",
+      payment: payment._id,
+      landlord: payment.landlord,
+      amount: payment.amounts.landlordShare,
+      metadata: { transferId: data.transfer_id },
+    },
+    ctx,
+  );
   return "recorded";
 };
 
@@ -653,7 +684,15 @@ const onPayoutFailed = async (accountId, data, occurredAt, ctx) => {
   } catch (err) {
     if (err.code !== 11000) throw err;
   }
-  await recordPaymentAudit({ event: "PAYOUT_FAILED", payoutAccount: account._id, landlord: account.landlord, metadata: { payoutId: data.withdrawal_id, reason: data.error || null } }, ctx);
+  await recordPaymentAudit(
+    {
+      event: "PAYOUT_FAILED",
+      payoutAccount: account._id,
+      landlord: account.landlord,
+      metadata: { payoutId: data.withdrawal_id, reason: data.error || null },
+    },
+    ctx,
+  );
   const landlord = await User.findById(account.landlord).select("email");
   if (landlord) await notify.sendPayoutFailed(landlord.email, data.error);
   await notify.alertAdmins("Payout failed", [
@@ -672,7 +711,10 @@ const onRefundEvent = async (type, data, ctx) => {
 
   if (type === "refund.failed") {
     await Payment.updateOne({ _id: payment._id, "refund.status": "processing" }, { $set: { "refund.status": "failed" } });
-    await recordPaymentAudit({ event: "REFUND_FAILED", payment: payment._id, landlord: payment.landlord, metadata: { refundId: data.refund_id } }, ctx);
+    await recordPaymentAudit(
+      { event: "REFUND_FAILED", payment: payment._id, landlord: payment.landlord, metadata: { refundId: data.refund_id } },
+      ctx,
+    );
     await notify.alertAdmins("Refund failed", [
       `The refund of payment ${payment.reference} failed at Bachs.`,
       payment.refund.shareRecovered
@@ -763,7 +805,10 @@ const onDisputeEvent = async (type, data, ctx) => {
       return "lost";
     });
   }
-  await recordPaymentAudit({ event: "DISPUTE_UPDATED", payment: payment._id, landlord: payment.landlord, metadata: { status: data.status } }, ctx);
+  await recordPaymentAudit(
+    { event: "DISPUTE_UPDATED", payment: payment._id, landlord: payment.landlord, metadata: { status: data.status } },
+    ctx,
+  );
   return "noted";
 };
 
@@ -787,12 +832,26 @@ const refundPayment = async (paymentId, reason, ctx) => {
 
   const claimed = await Payment.findOneAndUpdate(
     { _id: payment._id, status: payment.status, "refund.status": { $in: [null, "failed"] } },
-    { $set: { "refund.status": "recovering", "refund.reason": reason.trim(), "refund.requestedBy": ctx.actor, "refund.requestedAt": new Date() } },
+    {
+      $set: {
+        "refund.status": "recovering",
+        "refund.reason": reason.trim(),
+        "refund.requestedBy": ctx.actor,
+        "refund.requestedAt": new Date(),
+      },
+    },
     { new: true },
   );
   if (!claimed) throw new ApiError(409, "This payment changed. Try again.");
   await recordPaymentAudit(
-    { event: "REFUND_REQUESTED", payment: payment._id, landlord: payment.landlord, before: { status: payment.status }, amount: payment.amounts.total, metadata: { reason: reason.trim() } },
+    {
+      event: "REFUND_REQUESTED",
+      payment: payment._id,
+      landlord: payment.landlord,
+      before: { status: payment.status },
+      amount: payment.amounts.total,
+      metadata: { reason: reason.trim() },
+    },
     ctx,
   );
 
@@ -806,18 +865,47 @@ const refundPayment = async (paymentId, reason, ctx) => {
         idempotencyKey: `rentsafe-recover-${claimed._id}`,
         metadata: { paymentId: String(claimed._id) },
       });
-      await Payment.updateOne({ _id: claimed._id }, { $set: { "refund.shareRecovered": true, "refund.recoveryTransferId": transferId, "refund.owedByLandlord": 0 } });
+      await Payment.updateOne(
+        { _id: claimed._id },
+        { $set: { "refund.shareRecovered": true, "refund.recoveryTransferId": transferId, "refund.owedByLandlord": 0 } },
+      );
       owed = 0;
-      await recordPaymentAudit({ event: "SHARE_RECOVERED", payment: claimed._id, landlord: claimed.landlord, amount: claimed.amounts.landlordShare, metadata: { transferId } }, ctx);
+      await recordPaymentAudit(
+        {
+          event: "SHARE_RECOVERED",
+          payment: claimed._id,
+          landlord: claimed.landlord,
+          amount: claimed.amounts.landlordShare,
+          metadata: { transferId },
+        },
+        ctx,
+      );
     } catch (err) {
       if (err.transient) {
         await Payment.updateOne({ _id: claimed._id }, { $set: { "refund.status": "failed" } });
-        await recordPaymentAudit({ event: "SHARE_RECOVERY_FAILED", payment: claimed._id, landlord: claimed.landlord, metadata: { error: err.message, retryable: true } }, ctx);
+        await recordPaymentAudit(
+          {
+            event: "SHARE_RECOVERY_FAILED",
+            payment: claimed._id,
+            landlord: claimed.landlord,
+            metadata: { error: err.message, retryable: true },
+          },
+          ctx,
+        );
         throw new ApiError(502, "Bachs didn't answer. Nothing was refunded; try again.");
       }
       // Not in their balance any more (e.g. paid out meanwhile): they owe it.
       owed = claimed.amounts.landlordShare;
-      await recordPaymentAudit({ event: "SHARE_RECOVERY_FAILED", payment: claimed._id, landlord: claimed.landlord, amount: owed, metadata: { error: err.message, owedByLandlord: owed } }, ctx);
+      await recordPaymentAudit(
+        {
+          event: "SHARE_RECOVERY_FAILED",
+          payment: claimed._id,
+          landlord: claimed.landlord,
+          amount: owed,
+          metadata: { error: err.message, owedByLandlord: owed },
+        },
+        ctx,
+      );
     }
   } else if (claimed.status === "paid_out") {
     owed = claimed.amounts.landlordShare;
@@ -835,12 +923,21 @@ const refundPayment = async (paymentId, reason, ctx) => {
       { $set: { "refund.status": "processing", "refund.bachsRefundId": refundId, "refund.owedByLandlord": owed } },
     );
     await recordPaymentAudit(
-      { event: "REFUND_SUBMITTED", payment: claimed._id, landlord: claimed.landlord, amount: claimed.amounts.total, metadata: { refundId, owedByLandlord: owed } },
+      {
+        event: "REFUND_SUBMITTED",
+        payment: claimed._id,
+        landlord: claimed.landlord,
+        amount: claimed.amounts.total,
+        metadata: { refundId, owedByLandlord: owed },
+      },
       ctx,
     );
   } catch (err) {
     await Payment.updateOne({ _id: claimed._id }, { $set: { "refund.status": "failed", "refund.owedByLandlord": owed } });
-    await recordPaymentAudit({ event: "REFUND_FAILED", payment: claimed._id, landlord: claimed.landlord, metadata: { error: err.message } }, ctx);
+    await recordPaymentAudit(
+      { event: "REFUND_FAILED", payment: claimed._id, landlord: claimed.landlord, metadata: { error: err.message } },
+      ctx,
+    );
     await notify.alertAdmins("Refund not submitted", [
       `Bachs refused the refund of payment ${claimed.reference}: ${err.message}.`,
       owed === 0 && claimed.status === "paid" ? "The landlord's share was taken back and is in RentSafe's balance." : "",

@@ -6,7 +6,10 @@
 const getTrustedProxySetting = (value = process.env.TRUST_PROXY) => {
   if (!value || !value.trim()) return false;
 
-  const proxies = value.split(",").map((entry) => entry.trim()).filter(Boolean);
+  const proxies = value
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean);
   if (proxies.length === 0 || proxies.some((proxy) => ["*", "true", "1"].includes(proxy.toLowerCase()))) {
     throw new Error("TRUST_PROXY must contain explicit trusted proxy addresses, not a wildcard or hop count");
   }

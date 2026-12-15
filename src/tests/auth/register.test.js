@@ -34,9 +34,7 @@ describe("POST /api/auth/register", () => {
 
   test("201 — password is hashed in DB", async () => {
     await api.post("/api/auth/register", validPayload);
-    const user = await User.findOne({ email: validPayload.email }).select(
-      "+password",
-    );
+    const user = await User.findOne({ email: validPayload.email }).select("+password");
     expect(user.password).not.toBe(validPayload.password);
     expect(user.password).toMatch(/^\$2[ab]\$/); // bcrypt hash
   });

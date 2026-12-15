@@ -68,7 +68,11 @@ const createFakeBachs = () => {
       chargeId: null,
       expiresAt: new Date(Date.now() + 60 * 60 * 1000),
     });
-    return { checkoutId, checkoutUrl: `https://checkout.sandbox.bachs.io/c/${checkoutId}`, expiresAt: state.checkouts.get(checkoutId).expiresAt };
+    return {
+      checkoutId,
+      checkoutUrl: `https://checkout.sandbox.bachs.io/c/${checkoutId}`,
+      expiresAt: state.checkouts.get(checkoutId).expiresAt,
+    };
   });
   provider.getCheckout.mockImplementation(async (checkoutId) => {
     const c = state.checkouts.get(checkoutId);

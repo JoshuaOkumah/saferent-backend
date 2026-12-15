@@ -43,11 +43,28 @@ beforeEach(async () => {
   stack = await createFullStack();
   await Lease.updateOne(
     { _id: stack.lease._id },
-    { $set: { status: "Active", rentAmount: 850000, paymentFrequency: "Monthly", rentDueDay: 1, startDate: new Date("2027-01-01"), endDate: new Date("2027-12-31") } },
+    {
+      $set: {
+        status: "Active",
+        rentAmount: 850000,
+        paymentFrequency: "Monthly",
+        rentDueDay: 1,
+        startDate: new Date("2027-01-01"),
+        endDate: new Date("2027-12-31"),
+      },
+    },
   );
   await Unit.updateOne({ _id: stack.unit._id }, { $set: { unitNumber: "Flat 3B" } });
   await Property.updateOne({ _id: stack.property._id }, { $set: { name: "Umuchima Court" } });
-  const admin = await User.create({ name: "Ops Admin", email: "admin@rentsafe.test", phone: "08000000009", password: "Admin@Test1", role: "admin", isVerified: true, accountStatus: "Active" });
+  const admin = await User.create({
+    name: "Ops Admin",
+    email: "admin@rentsafe.test",
+    phone: "08000000009",
+    password: "Admin@Test1",
+    role: "admin",
+    isVerified: true,
+    accountStatus: "Active",
+  });
   adminToken = getTokenForUser(admin);
 });
 
@@ -65,7 +82,11 @@ describe("POST /api/admin/payments/:id/refund", () => {
     expect(res.status).toBe(202);
 
     expect(bachs.state.recoveries).toHaveLength(1);
-    expect(bachs.state.recoveries[0]).toMatchObject({ accountId: payment.landlordAccountId, amountKobo: 6729166, idempotencyKey: `rentsafe-recover-${payment._id}` });
+    expect(bachs.state.recoveries[0]).toMatchObject({
+      accountId: payment.landlordAccountId,
+      amountKobo: 6729166,
+      idempotencyKey: `rentsafe-recover-${payment._id}`,
+    });
     expect(bachs.state.refunds[0]).toMatchObject({ chargeId: payment.bachsChargeId, idempotencyKey: `rentsafe-refund-${payment._id}` });
     // Recovery happens before the refund call.
     expect(provider.recoverShare.mock.invocationCallOrder[0]).toBeLessThan(provider.refund.mock.invocationCallOrder[0]);
@@ -81,7 +102,9 @@ describe("POST /api/admin/payments/:id/refund", () => {
     expect(await LandlordDebt.countDocuments()).toBe(0);
 
     // The period can be paid again.
-    expect((await api.post("/api/payments/checkout", { leaseId: stack.lease._id, period: "2027-01-01" }, stack.tenantToken)).status).toBe(201);
+    expect((await api.post("/api/payments/checkout", { leaseId: stack.lease._id, period: "2027-01-01" }, stack.tenantToken)).status).toBe(
+      201,
+    );
   });
 
   test("after payout: recorded as owed, then recovered from the next payments (≤ 50% each) with a ledger line", async () => {
@@ -158,7 +181,10 @@ describe("POST /api/admin/payments/:id/refund", () => {
     expect((await LandlordDebt.findOne()).reserved).toBe(febPayment.amounts.recovered);
 
     bachs.state.checkouts.get(febPayment.bachsCheckoutId).status = "expired";
-    await deliver(app, event("checkout.expired", { checkout_id: febPayment.bachsCheckoutId, metadata: { paymentId: String(febPayment._id) } }));
+    await deliver(
+      app,
+      event("checkout.expired", { checkout_id: febPayment.bachsCheckoutId, metadata: { paymentId: String(febPayment._id) } }),
+    );
     expect((await LandlordDebt.findOne()).reserved).toBe(0);
   });
 
@@ -218,7 +244,10 @@ describe("reconciliation", () => {
 
     const result = await runDaily();
     expect(result.differences).toEqual(
-      expect.arrayContaining([expect.stringMatching(new RegExp(`^${payment.reference}: .*amount`)), "payout wd_missing (completed) has no webhook record"]),
+      expect.arrayContaining([
+        expect.stringMatching(new RegExp(`^${payment.reference}: .*amount`)),
+        "payout wd_missing (completed) has no webhook record",
+      ]),
     );
     const alert = transporter.sendMail.mock.calls.find(([m]) => m.to === "admin@rentsafe.test");
     expect(alert[0].subject).toMatch(/Reconciliation found 2 difference/);

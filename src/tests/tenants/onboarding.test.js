@@ -78,24 +78,14 @@ describe("Tenant onboarding is atomic", () => {
     const agreement = await RentalAgreement.findOne();
     expect(agreement.document.secureUrl).toMatch(/^https:/);
     expect(agreement.versions[0].cloudinary.publicId).toBeTruthy();
-    const events = (await AgreementAudit.find({ agreement: agreement._id })).map(
-      (e) => e.event,
-    );
-    expect(events).toEqual(
-      expect.arrayContaining([
-        "AGREEMENT_CREATED",
-        "DOCUMENT_GENERATED",
-        "DOCUMENT_UPLOADED",
-      ]),
-    );
+    const events = (await AgreementAudit.find({ agreement: agreement._id })).map((e) => e.event);
+    expect(events).toEqual(expect.arrayContaining(["AGREEMENT_CREATED", "DOCUMENT_GENERATED", "DOCUMENT_UPLOADED"]));
     expect((await Unit.findById(unit._id)).status).toBe("Vacant");
   });
 
   test("a failure inside the transaction leaves nothing behind", async () => {
     const before = (await Unit.findById(unit._id)).toObject();
-    jest
-      .spyOn(TenantInvitation, "create")
-      .mockRejectedValueOnce(new Error("simulated write failure"));
+    jest.spyOn(TenantInvitation, "create").mockRejectedValueOnce(new Error("simulated write failure"));
 
     const res = await api.post("/api/tenants/onboard", payload(), token);
     expect(res.status).toBe(500);
@@ -109,18 +99,14 @@ describe("Tenant onboarding is atomic", () => {
   });
 
   test("a PDF render failure creates nothing", async () => {
-    generator.renderAgreementPDF.mockRejectedValueOnce(
-      new Error("LibreOffice PDF conversion failed"),
-    );
+    generator.renderAgreementPDF.mockRejectedValueOnce(new Error("LibreOffice PDF conversion failed"));
     const res = await api.post("/api/tenants/onboard", payload(), token);
     expect(res.status).toBe(500);
     expect(await counts()).toEqual(NOTHING);
   });
 
   test("an upload failure keeps the onboarding, flags the agreement, and blocks signing until regenerated", async () => {
-    generator.uploadAgreementPDF.mockRejectedValueOnce(
-      new Error("Cloudinary unavailable"),
-    );
+    generator.uploadAgreementPDF.mockRejectedValueOnce(new Error("Cloudinary unavailable"));
     const body = payload();
     const res = await api.post("/api/tenants/onboard", body, token);
     expect(res.status).toBe(201);
@@ -148,20 +134,12 @@ describe("Tenant onboarding is atomic", () => {
       { new: true },
     );
     await Tenant.updateOne({ email: body.email }, { status: "Active" });
-    const sign = await api.patch(
-      `/api/agreements/${leaseId}/tenant-sign`,
-      { nonce: "upload-failed" },
-      getTokenForUser(tenantUser),
-    );
+    const sign = await api.patch(`/api/agreements/${leaseId}/tenant-sign`, { nonce: "upload-failed" }, getTokenForUser(tenantUser));
     expect(sign.status).toBe(400);
     expect(sign.body.message).toMatch(/not available/i);
 
     // The landlord regenerates; the document becomes signable.
-    const regen = await api.post(
-      `/api/agreements/${leaseId}/regenerate`,
-      {},
-      token,
-    );
+    const regen = await api.post(`/api/agreements/${leaseId}/regenerate`, {}, token);
     expect(regen.status).toBe(200);
     expect(regen.body.data.documentStatus).toBe("ready");
     expect(regen.body.data.documentAvailable).toBe(true);
@@ -182,39 +160,25 @@ describe("Tenant onboarding is atomic", () => {
       phone: "08011118888",
       role: "admin",
     });
-    expect(
-      (await api.post(`/api/agreements/${leaseId}/regenerate`, {}, otherToken))
-        .status,
-    ).toBe(404);
-    expect(
-      (await api.post(`/api/agreements/${leaseId}/regenerate`, {}, adminToken))
-        .status,
-    ).toBe(403);
+    expect((await api.post(`/api/agreements/${leaseId}/regenerate`, {}, otherToken)).status).toBe(404);
+    expect((await api.post(`/api/agreements/${leaseId}/regenerate`, {}, adminToken)).status).toBe(403);
   });
 
   test("regenerate is refused for a cancelled lease", async () => {
     const res = await api.post("/api/tenants/onboard", payload(), token);
     const leaseId = res.body.data.lease._id;
     await api.patch(`/api/leases/${leaseId}/cancel`, {}, token);
-    const regen = await api.post(
-      `/api/agreements/${leaseId}/regenerate`,
-      {},
-      token,
-    );
+    const regen = await api.post(`/api/agreements/${leaseId}/regenerate`, {}, token);
     expect(regen.status).toBe(400);
   });
 
   test("an email failure still returns 201 with emailSent: false", async () => {
-    jest
-      .spyOn(transporter, "sendMail")
-      .mockRejectedValueOnce(new Error("SMTP down"));
+    jest.spyOn(transporter, "sendMail").mockRejectedValueOnce(new Error("SMTP down"));
     const res = await api.post("/api/tenants/onboard", payload(), token);
     expect(res.status).toBe(201);
     expect(res.body.data.emailSent).toBe(false);
     expect(res.body.message).toMatch(/could not be sent/i);
-    expect(await TenantInvitation.countDocuments({ status: "Pending" })).toBe(
-      1,
-    );
+    expect(await TenantInvitation.countDocuments({ status: "Pending" })).toBe(1);
   });
 
   test("two concurrent onboardings onto one unit: one 201, one 400, one lease", async () => {
@@ -241,20 +205,10 @@ describe("Tenant onboarding is atomic", () => {
     for (let i = 0; i < 4; i++) {
       units.push(await createUnit(property._id, landlord._id));
     }
-    const results = await Promise.all(
-      units.map((u) =>
-        api.post(
-          "/api/tenants/onboard",
-          payload({ unitId: u._id.toString() }),
-          token,
-        ),
-      ),
-    );
+    const results = await Promise.all(units.map((u) => api.post("/api/tenants/onboard", payload({ unitId: u._id.toString() }), token)));
     results.forEach((r) => expect(r.status).toBe(201));
     const leaseNumbers = (await Lease.find()).map((l) => l.leaseNumber);
-    const refs = (await RentalAgreement.find()).map(
-      (a) => a.agreementReference,
-    );
+    const refs = (await RentalAgreement.find()).map((a) => a.agreementReference);
     expect(new Set(leaseNumbers).size).toBe(5);
     expect(new Set(refs).size).toBe(5);
   });

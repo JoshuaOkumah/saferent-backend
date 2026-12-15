@@ -1,11 +1,7 @@
 require("../helpers/mocks");
 const { api } = require("../helpers/request");
 const { setupTestDB } = require("../helpers/db");
-const {
-  getLandlordWithToken,
-  getTokenForUser,
-  createLandlord,
-} = require("../helpers/auth");
+const { getLandlordWithToken, getTokenForUser, createLandlord } = require("../helpers/auth");
 const jwt = require("jsonwebtoken");
 const User = require("../../../src/models/User");
 
@@ -22,18 +18,14 @@ describe("Middleware", () => {
     });
 
     test("401 — Bearer prefix missing", async () => {
-      const res = await require("supertest")(require("../../../src/app"))
-        .get("/api/profile")
-        .set("Authorization", "token-without-bearer");
+      const res = await require("supertest")(require("../../../src/app")).get("/api/profile").set("Authorization", "token-without-bearer");
       expect(res.status).toBe(401);
     });
 
     test("401 — expired JWT", async () => {
-      const expiredToken = jwt.sign(
-        { id: new (require("mongoose").Types.ObjectId)(), role: "landlord" },
-        process.env.JWT_SECRET,
-        { expiresIn: "0s" },
-      );
+      const expiredToken = jwt.sign({ id: new (require("mongoose").Types.ObjectId)(), role: "landlord" }, process.env.JWT_SECRET, {
+        expiresIn: "0s",
+      });
       await new Promise((r) => setTimeout(r, 10));
       const res = await api.get("/api/profile", expiredToken);
       expect(res.status).toBe(401);
@@ -147,11 +139,7 @@ describe("Middleware", () => {
       const { token } = await getLandlordWithToken({
         email: "sanitize@test.com",
       });
-      const res = await api.put(
-        "/api/profile",
-        { name: "  Trimmed Name  ", phone: "08012345678" },
-        token,
-      );
+      const res = await api.put("/api/profile", { name: "  Trimmed Name  ", phone: "08012345678" }, token);
       expect(res.status).toBe(200);
       expect(res.body.data.name).toBe("Trimmed Name");
     });

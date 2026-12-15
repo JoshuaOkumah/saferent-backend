@@ -10,11 +10,7 @@ const escapeRegex = require("../utils/escapeRegex");
 const { logActivity } = require("../services/activityLog.service");
 const { onboardTenant } = require("../services/tenantOnboarding.service");
 const { generateSecureToken, verifySecureToken } = require("../utils/token");
-const {
-  sendEmail,
-  tenantInvitationEmailHTML,
-  tenantAccountActivatedEmailHTML,
-} = require("../utils/sendEmail");
+const { sendEmail, tenantInvitationEmailHTML, tenantAccountActivatedEmailHTML } = require("../utils/sendEmail");
 const validatePassword = require("../utils/validatePassword");
 const { generateToken } = require("../utils/jwt");
 
@@ -153,14 +149,10 @@ const resendInvitation = async (req, res) => {
   }
 
   // Cancel all previous pending invitations
-  await TenantInvitation.updateMany(
-    { tenant: tenant._id, status: "Pending" },
-    { status: "Cancelled" },
-  );
+  await TenantInvitation.updateMany({ tenant: tenant._id, status: "Pending" }, { status: "Cancelled" });
 
   // Generate a fresh token
-  const { plain: activationToken, hash: tokenHash } =
-    await generateSecureToken();
+  const { plain: activationToken, hash: tokenHash } = await generateSecureToken();
   const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
 
   const invitation = await TenantInvitation.create({
@@ -209,10 +201,7 @@ const cancelInvitation = async (req, res) => {
     throw new ApiError(400, "No pending invitation to cancel for this tenant");
   }
 
-  await TenantInvitation.updateMany(
-    { tenant: tenant._id, status: "Pending" },
-    { status: "Cancelled" },
-  );
+  await TenantInvitation.updateMany({ tenant: tenant._id, status: "Pending" }, { status: "Cancelled" });
 
   res.status(200).json({
     success: true,
@@ -226,10 +215,7 @@ const activateAccount = async (req, res) => {
   const { token, email, password, confirmPassword } = req.body;
 
   if (!token || !email || !password || !confirmPassword) {
-    throw new ApiError(
-      400,
-      "Token, email, password, and confirmPassword are required",
-    );
+    throw new ApiError(400, "Token, email, password, and confirmPassword are required");
   }
 
   if (password !== confirmPassword) {
@@ -247,19 +233,13 @@ const activateAccount = async (req, res) => {
     .sort({ createdAt: -1 });
 
   if (!invitation) {
-    throw new ApiError(
-      400,
-      "Invalid or expired activation link. Please ask your landlord to resend the invitation.",
-    );
+    throw new ApiError(400, "Invalid or expired activation link. Please ask your landlord to resend the invitation.");
   }
 
   if (invitation.expiresAt < Date.now()) {
     invitation.status = "Expired";
     await invitation.save();
-    throw new ApiError(
-      400,
-      "This activation link has expired. Please ask your landlord to resend the invitation.",
-    );
+    throw new ApiError(400, "This activation link has expired. Please ask your landlord to resend the invitation.");
   }
 
   const isValid = await verifySecureToken(token, invitation.tokenHash);
@@ -268,9 +248,7 @@ const activateAccount = async (req, res) => {
   }
 
   // Activate the User account
-  const userAccount = await User.findById(invitation.userAccount).select(
-    "+password",
-  );
+  const userAccount = await User.findById(invitation.userAccount).select("+password");
   if (!userAccount) throw new ApiError(404, "Account not found");
 
   userAccount.password = password; // pre-save hook hashes it
@@ -454,8 +432,7 @@ const updateTenant = async (req, res) => {
     owner: req.user.id,
   });
   if (!tenant) throw new ApiError(404, "Tenant not found");
-  if (tenant.status === "Archived")
-    throw new ApiError(400, "Cannot update an archived tenant");
+  if (tenant.status === "Archived") throw new ApiError(400, "Cannot update an archived tenant");
 
   // Email change requires re-verification
   if (req.body.email && req.body.email !== tenant.email) {
@@ -464,15 +441,11 @@ const updateTenant = async (req, res) => {
       email: req.body.email,
       _id: { $ne: tenant._id },
     });
-    if (clash)
-      throw new ApiError(409, "Another tenant with this email already exists");
+    if (clash) throw new ApiError(409, "Another tenant with this email already exists");
 
     const userClash = await User.findOne({ email: req.body.email });
     if (userClash) {
-      throw new ApiError(
-        409,
-        "This email is already associated with a RentSafe account",
-      );
+      throw new ApiError(409, "This email is already associated with a RentSafe account");
     }
 
     if (tenant.userAccount) {
@@ -542,8 +515,7 @@ const archiveTenant = async (req, res) => {
   });
   if (!tenant) throw new ApiError(404, "Tenant not found");
 
-  if (tenant.status === "Archived")
-    throw new ApiError(400, "Tenant is already archived");
+  if (tenant.status === "Archived") throw new ApiError(400, "Tenant is already archived");
 
   // A live lease would be stranded: an Active one needs terminating, and a
   // Draft or Pending one (awaiting signatures) needs cancelling first.
@@ -552,16 +524,10 @@ const archiveTenant = async (req, res) => {
     status: { $in: ["Draft", "Pending", "Active"] },
   }).sort({ status: 1 }); // "Active" sorts first, so it wins the message
   if (liveLease?.status === "Active") {
-    throw new ApiError(
-      400,
-      "Cannot archive a tenant with an active lease. Terminate the lease first.",
-    );
+    throw new ApiError(400, "Cannot archive a tenant with an active lease. Terminate the lease first.");
   }
   if (liveLease) {
-    throw new ApiError(
-      400,
-      "Cannot archive a tenant with a lease awaiting signatures. Cancel the lease first.",
-    );
+    throw new ApiError(400, "Cannot archive a tenant with a lease awaiting signatures. Cancel the lease first.");
   }
 
   tenant.status = "Archived";
@@ -575,10 +541,7 @@ const archiveTenant = async (req, res) => {
   }
 
   // Cancel pending invitations
-  await TenantInvitation.updateMany(
-    { tenant: tenant._id, status: "Pending" },
-    { status: "Cancelled" },
-  );
+  await TenantInvitation.updateMany({ tenant: tenant._id, status: "Pending" }, { status: "Cancelled" });
 
   await logActivity({
     actor: req.user.id,
@@ -588,9 +551,7 @@ const archiveTenant = async (req, res) => {
     meta: { name: `${tenant.firstName} ${tenant.lastName}` },
   });
 
-  res
-    .status(200)
-    .json({ success: true, message: "Tenant archived successfully" });
+  res.status(200).json({ success: true, message: "Tenant archived successfully" });
 };
 
 // ─── Helper: strip landlord-only fields from tenant-facing response ────────────
@@ -607,8 +568,7 @@ const sanitizeTenantForSelf = (tenant) => {
 // Tenant views their own full profile (personal fields only)
 const getMyProfile = async (req, res) => {
   const userAccount = await User.findById(req.user.id);
-  if (!userAccount?.tenantProfile)
-    throw new ApiError(404, "Tenant profile not found");
+  if (!userAccount?.tenantProfile) throw new ApiError(404, "Tenant profile not found");
 
   const tenant = await Tenant.findById(userAccount.tenantProfile);
   if (!tenant) throw new ApiError(404, "Tenant profile not found");
@@ -619,10 +579,7 @@ const getMyProfile = async (req, res) => {
     status: "Active",
   })
     .populate("property", "name address city state")
-    .populate(
-      "unit",
-      "unitNumber unitType rentAmount serviceCharge securityDeposit",
-    )
+    .populate("unit", "unitNumber unitType rentAmount serviceCharge securityDeposit")
     .populate("landlord", "name email phone");
 
   res.status(200).json({
@@ -638,27 +595,19 @@ const getMyProfile = async (req, res) => {
 // Tenant updates their own personal fields
 const updateMyProfile = async (req, res) => {
   const userAccount = await User.findById(req.user.id);
-  if (!userAccount?.tenantProfile)
-    throw new ApiError(404, "Tenant profile not found");
+  if (!userAccount?.tenantProfile) throw new ApiError(404, "Tenant profile not found");
 
   const tenant = await Tenant.findById(userAccount.tenantProfile);
   if (!tenant) throw new ApiError(404, "Tenant profile not found");
 
   if (tenant.status === "Archived") {
-    throw new ApiError(
-      400,
-      "Your account has been archived. Contact your landlord.",
-    );
+    throw new ApiError(400, "Your account has been archived. Contact your landlord.");
   }
 
   // Handle email change carefully — mark as unverified until confirmed
   if (req.body.email && req.body.email !== tenant.email) {
     const emailClash = await User.findOne({ email: req.body.email });
-    if (emailClash)
-      throw new ApiError(
-        409,
-        "This email is already associated with a RentSafe account",
-      );
+    if (emailClash) throw new ApiError(409, "This email is already associated with a RentSafe account");
 
     const tenantClash = await Tenant.findOne({
       owner: tenant.owner,
@@ -735,10 +684,7 @@ const changeMyPassword = async (req, res) => {
   if (!userAccount) throw new ApiError(404, "Account not found");
 
   if (!userAccount.password) {
-    throw new ApiError(
-      400,
-      "Your account was created via Google and has no password to change.",
-    );
+    throw new ApiError(400, "Your account was created via Google and has no password to change.");
   }
 
   const isMatch = await userAccount.comparePassword(currentPassword);
@@ -747,10 +693,7 @@ const changeMyPassword = async (req, res) => {
   validatePassword(newPassword);
 
   if (currentPassword === newPassword) {
-    throw new ApiError(
-      400,
-      "New password must be different from your current password",
-    );
+    throw new ApiError(400, "New password must be different from your current password");
   }
 
   userAccount.password = newPassword; // pre-save hook hashes it

@@ -36,9 +36,7 @@ describe("Password Reset Flow", () => {
 
     test("200 — OTP hash stored on user after request", async () => {
       await api.post("/api/auth/forgot-password", { email: "reset@test.com" });
-      const user = await User.findOne({ email: "reset@test.com" }).select(
-        "+passwordResetOtpHash",
-      );
+      const user = await User.findOne({ email: "reset@test.com" }).select("+passwordResetOtpHash");
       expect(user.passwordResetOtpHash).toBeTruthy();
       expect(user.passwordResetExpiry).toBeTruthy();
     });
@@ -97,9 +95,7 @@ describe("Password Reset Flow", () => {
         newPassword: "NewLandlord@456",
       });
 
-      const user = await User.findOne({ email: "reset@test.com" }).select(
-        "+passwordResetOtpHash",
-      );
+      const user = await User.findOne({ email: "reset@test.com" }).select("+passwordResetOtpHash");
       expect(user.passwordResetOtpHash).toBeNull();
       expect(user.passwordResetExpiry).toBeNull();
     });

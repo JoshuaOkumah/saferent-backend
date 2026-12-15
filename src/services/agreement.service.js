@@ -6,26 +6,13 @@ const Unit = require("../models/Unit");
 const Tenant = require("../models/Tenant");
 const User = require("../models/User");
 const Property = require("../models/Property");
-const {
-  generateAgreementPDF,
-  renderAgreementPDF,
-  uploadAgreementPDF,
-  getAgreementType,
-} = require("./agreementGenerator.service");
+const { generateAgreementPDF, renderAgreementPDF, uploadAgreementPDF, getAgreementType } = require("./agreementGenerator.service");
 const { generateLeaseNumber } = require("./lease.service");
-const {
-  generateAgreementReference,
-  generateSignatureId,
-  generateSignatureHash,
-  sha256,
-} = require("../utils/crypto");
+const { generateAgreementReference, generateSignatureId, generateSignatureHash, sha256 } = require("../utils/crypto");
 const { createAuditEvent } = require("./auditTrail.service");
 const { logActivity } = require("./activityLog.service");
 const ApiError = require("../utils/ApiError");
-const {
-  assertPayoutVerified,
-  PAYOUT_ACCOUNT_REQUIRED,
-} = require("../payments/payout.service");
+const { assertPayoutVerified, PAYOUT_ACCOUNT_REQUIRED } = require("../payments/payout.service");
 
 /**
  * Parse device info from user agent string.
@@ -46,8 +33,7 @@ const parseUserAgent = (userAgent = "") => {
   else if (ua.includes("mac os")) operatingSystem = "macOS";
   else if (ua.includes("linux")) operatingSystem = "Linux";
   else if (ua.includes("android")) operatingSystem = "Android";
-  else if (ua.includes("ios") || ua.includes("iphone") || ua.includes("ipad"))
-    operatingSystem = "iOS";
+  else if (ua.includes("ios") || ua.includes("iphone") || ua.includes("ipad")) operatingSystem = "iOS";
 
   if (ua.includes("mobile") || ua.includes("android")) deviceType = "mobile";
   else if (ua.includes("tablet") || ua.includes("ipad")) deviceType = "tablet";
@@ -61,10 +47,7 @@ const parseUserAgent = (userAgent = "") => {
  * Takes the landlord document or their id; returns the landlord.
  */
 const assertLandlordPayoutAccount = async (landlordOrId, session = null) => {
-  const landlord =
-    landlordOrId instanceof User
-      ? landlordOrId
-      : await User.findById(landlordOrId).session(session);
+  const landlord = landlordOrId instanceof User ? landlordOrId : await User.findById(landlordOrId).session(session);
   if (!landlord) throw new ApiError(400, PAYOUT_ACCOUNT_REQUIRED);
   await assertPayoutVerified(landlord._id, session);
   return landlord;
@@ -90,9 +73,7 @@ const uploadPendingAgreement = async (agreementId, buffer) => {
       paymentFrequency: lease?.paymentFrequency,
     });
 
-    const version = agreement.versions.find(
-      (v) => v.version === agreement.currentVersion,
-    );
+    const version = agreement.versions.find((v) => v.version === agreement.currentVersion);
     if (version) version.cloudinary = cloudinaryMeta;
     agreement.document.publicId = cloudinaryMeta.publicId;
     agreement.document.secureUrl = cloudinaryMeta.secureUrl;
@@ -114,12 +95,7 @@ const uploadPendingAgreement = async (agreementId, buffer) => {
       });
     }
   } catch (err) {
-    console.error(
-      "[Agreement] Upload failed for",
-      agreement.agreementReference,
-      "-",
-      err.message,
-    );
+    console.error("[Agreement] Upload failed for", agreement.agreementReference, "-", err.message);
     agreement.documentStatus = "needs_regeneration";
     await agreement.save();
     await createAuditEvent({
@@ -240,19 +216,12 @@ const createLeaseWithAgreement = async ({
  * Regenerate agreement when lease details change before signing.
  * Archives the previous version. Blocked after locking.
  */
-const regenerateAgreement = async (
-  leaseId,
-  actorId,
-  trigger = "lease_updated",
-) => {
+const regenerateAgreement = async (leaseId, actorId, trigger = "lease_updated") => {
   const agreement = await RentalAgreement.findOne({ lease: leaseId });
   if (!agreement) throw new ApiError(404, "Agreement not found");
 
   if (agreement.isLocked) {
-    throw new ApiError(
-      400,
-      "This agreement is locked and cannot be regenerated",
-    );
+    throw new ApiError(400, "This agreement is locked and cannot be regenerated");
   }
 
   const lease = await Lease.findById(leaseId);
@@ -306,10 +275,7 @@ const regenerateAgreement = async (
   agreement.documentStatus = "ready";
 
   // Reset any partial signatures — parties must sign the new version
-  if (
-    agreement.tenantSignature?.signedAt ||
-    agreement.landlordSignature?.signedAt
-  ) {
+  if (agreement.tenantSignature?.signedAt || agreement.landlordSignature?.signedAt) {
     agreement.tenantSignature = {};
     agreement.landlordSignature = {};
     agreement.status = "Pending";
@@ -337,10 +303,8 @@ const regenerateAgreement = async (
 const verifyAgreementIntegrity = async (agreementId) => {
   const agreement = await RentalAgreement.findById(agreementId);
   if (!agreement) throw new ApiError(404, "Agreement not found");
-  if (agreement.isLocked)
-    throw new ApiError(400, "Agreement is already locked");
-  if (agreement.status === "Void")
-    throw new ApiError(400, "Agreement has been voided");
+  if (agreement.isLocked) throw new ApiError(400, "Agreement is already locked");
+  if (agreement.status === "Void") throw new ApiError(400, "Agreement has been voided");
   if (!agreement.document?.documentHash) {
     throw new ApiError(400, "Agreement document has not been generated yet");
   }
@@ -350,14 +314,10 @@ const verifyAgreementIntegrity = async (agreementId) => {
 
   // Confirm active version matches current document hash
   const activeVersion = agreement.versions.find((v) => v.isActive);
-  if (!activeVersion)
-    throw new ApiError(500, "No active agreement version found");
+  if (!activeVersion) throw new ApiError(500, "No active agreement version found");
 
   if (activeVersion.documentHash !== agreement.document.documentHash) {
-    throw new ApiError(
-      409,
-      "Document integrity check failed. The agreement has been modified. Please contact support.",
-    );
+    throw new ApiError(409, "Document integrity check failed. The agreement has been modified. Please contact support.");
   }
 
   return { agreement, activeVersion };
@@ -367,17 +327,7 @@ const verifyAgreementIntegrity = async (agreementId) => {
  * Process a signature — called by both landlord and tenant signing controllers.
  * Wrapped in a MongoDB transaction.
  */
-const processSignature = async ({
-  leaseId,
-  signerUserId,
-  signerRole,
-  signerEmail,
-  signerName,
-  ipAddress,
-  userAgent,
-  timezone,
-  nonce,
-}) => {
+const processSignature = async ({ leaseId, signerUserId, signerRole, signerEmail, signerName, ipAddress, userAgent, timezone, nonce }) => {
   const session = await mongoose.startSession();
   // Set when the integrity check fails, so the failure can be audited after
   // the transaction aborts (anything written inside it is rolled back).
@@ -389,9 +339,7 @@ const processSignature = async ({
     await session.withTransaction(async () => {
       integrityFailure = null;
       // ── Idempotency check ───────────────────────────────────────────────
-      const agreementCheck = await RentalAgreement.findOne({ lease: leaseId })
-        .select("+signingNonces")
-        .session(session);
+      const agreementCheck = await RentalAgreement.findOne({ lease: leaseId }).select("+signingNonces").session(session);
 
       if (!agreementCheck) throw new ApiError(404, "Agreement not found");
 
@@ -401,27 +349,19 @@ const processSignature = async ({
       }
 
       // ── Integrity check — re-fetch WITH signingNonces selected ──────────
-      const agreement = await RentalAgreement.findById(agreementCheck._id)
-        .select("+signingNonces")
-        .session(session);
+      const agreement = await RentalAgreement.findById(agreementCheck._id).select("+signingNonces").session(session);
 
-      if (agreement.isLocked)
-        throw new ApiError(400, "Agreement is already locked");
-      if (agreement.status === "Void")
-        throw new ApiError(400, "Agreement has been voided");
+      if (agreement.isLocked) throw new ApiError(400, "Agreement is already locked");
+      if (agreement.status === "Void") throw new ApiError(400, "Agreement has been voided");
       if (!agreement.document?.documentHash) {
-        throw new ApiError(
-          400,
-          "Agreement document has not been generated yet",
-        );
+        throw new ApiError(400, "Agreement document has not been generated yet");
       }
       if (!agreement.document?.secureUrl) {
         throw new ApiError(400, "Agreement document is not available");
       }
 
       const activeVersion = agreement.versions.find((v) => v.isActive);
-      if (!activeVersion)
-        throw new ApiError(500, "No active agreement version found");
+      if (!activeVersion) throw new ApiError(500, "No active agreement version found");
 
       if (activeVersion.documentHash !== agreement.document.documentHash) {
         integrityFailure = {
@@ -431,34 +371,20 @@ const processSignature = async ({
           expectedHash: activeVersion.documentHash,
           actualHash: agreement.document.documentHash,
         };
-        throw new ApiError(
-          409,
-          "Document integrity check failed. The agreement has been modified. Please contact support.",
-        );
+        throw new ApiError(409, "Document integrity check failed. The agreement has been modified. Please contact support.");
       }
 
       // ── Check not already signed by this party ──────────────────────────
-      const existingSig =
-        signerRole === "landlord"
-          ? agreement.landlordSignature
-          : agreement.tenantSignature;
+      const existingSig = signerRole === "landlord" ? agreement.landlordSignature : agreement.tenantSignature;
 
       if (existingSig?.signedAt) {
-        throw new ApiError(
-          400,
-          `This agreement has already been signed by the ${signerRole}`,
-        );
+        throw new ApiError(400, `This agreement has already been signed by the ${signerRole}`);
       }
 
       // ── Build signature ──────────────────────────────────────────────────
       const signatureId = generateSignatureId(signerRole);
-      const signatureHash = generateSignatureHash(
-        signerUserId.toString(),
-        agreement.document.documentHash,
-        signerRole,
-      );
-      const { browser, operatingSystem, deviceType } =
-        parseUserAgent(userAgent);
+      const signatureHash = generateSignatureHash(signerUserId.toString(), agreement.document.documentHash, signerRole);
+      const { browser, operatingSystem, deviceType } = parseUserAgent(userAgent);
 
       const signature = {
         signatureId,
@@ -490,12 +416,8 @@ const processSignature = async ({
         agreement.tenantSignature = signature;
       }
 
-      const tenantSigned =
-        signerRole === "tenant" ? true : !!agreement.tenantSignature?.signedAt;
-      const landlordSigned =
-        signerRole === "landlord"
-          ? true
-          : !!agreement.landlordSignature?.signedAt;
+      const tenantSigned = signerRole === "tenant" ? true : !!agreement.tenantSignature?.signedAt;
+      const landlordSigned = signerRole === "landlord" ? true : !!agreement.landlordSignature?.signedAt;
 
       const bothSigned = tenantSigned && landlordSigned;
 
@@ -596,8 +518,7 @@ const processSignature = async ({
         });
       }
 
-      const auditEvent =
-        signerRole === "landlord" ? "LANDLORD_SIGNED" : "TENANT_SIGNED";
+      const auditEvent = signerRole === "landlord" ? "LANDLORD_SIGNED" : "TENANT_SIGNED";
 
       await createAuditEvent(
         {
@@ -655,9 +576,7 @@ const processSignature = async ({
  * Void an agreement — called when lease is cancelled or invitation expires.
  */
 const voidAgreement = async (leaseId, actorId = null, session = null) => {
-  const agreement = await RentalAgreement.findOne({ lease: leaseId }).session(
-    session,
-  );
+  const agreement = await RentalAgreement.findOne({ lease: leaseId }).session(session);
   if (!agreement || agreement.isLocked) return;
 
   agreement.status = "Void";

@@ -6,21 +6,12 @@ const User = require("../models/User");
 const Property = require("../models/Property");
 const Unit = require("../models/Unit");
 const ApiError = require("../utils/ApiError");
-const {
-  processSignature,
-  regenerateAgreement,
-  voidAgreement,
-  verifyAgreementIntegrity,
-} = require("../services/agreement.service");
+const { processSignature, regenerateAgreement, voidAgreement, verifyAgreementIntegrity } = require("../services/agreement.service");
 const { createAuditEvent } = require("../services/auditTrail.service");
 const { findLeaseForUser } = require("../services/lease.service");
 const { fetchAgreementPdf } = require("../services/agreementDocument.service");
 const { sha256 } = require("../utils/crypto");
-const {
-  sendEmail,
-  agreementToSignEmailHTML,
-  agreementSignUrl,
-} = require("../utils/sendEmail");
+const { sendEmail, agreementToSignEmailHTML, agreementSignUrl } = require("../utils/sendEmail");
 
 // ─── GET /api/agreements/:leaseId ─────────────────────────────────────────────
 const getAgreement = async (req, res) => {
@@ -75,10 +66,7 @@ const getDocument = async (req, res) => {
   const publicId = active?.cloudinary?.publicId || agreement.document?.publicId;
   const expectedHash = agreement.document?.documentHash;
   if (agreement.documentStatus !== "ready" || !publicId || !expectedHash) {
-    throw new ApiError(
-      409,
-      "The agreement document isn't ready. The landlord needs to regenerate it.",
-    );
+    throw new ApiError(409, "The agreement document isn't ready. The landlord needs to regenerate it.");
   }
 
   let buffer;
@@ -141,9 +129,7 @@ const getSigningStatus = async (req, res) => {
 
   const agreement = await RentalAgreement.findOne({
     lease: req.params.leaseId,
-  }).select(
-    "status isLocked currentVersion tenantSignature landlordSignature document documentStatus agreementReference",
-  );
+  }).select("status isLocked currentVersion tenantSignature landlordSignature document documentStatus agreementReference");
 
   if (!agreement) throw new ApiError(404, "Agreement not found");
 
@@ -156,9 +142,7 @@ const getSigningStatus = async (req, res) => {
       currentVersion: agreement.currentVersion,
       documentAvailable: !!agreement.document?.secureUrl,
       documentStatus: agreement.documentStatus,
-      documentUrl: agreement.isLocked
-        ? agreement.document?.secureUrl
-        : undefined,
+      documentUrl: agreement.isLocked ? agreement.document?.secureUrl : undefined,
       tenantSigned: !!agreement.tenantSignature?.signedAt,
       tenantSignedAt: agreement.tenantSignature?.signedAt || null,
       tenantSignatureId: agreement.tenantSignature?.signatureId || null,
@@ -179,8 +163,7 @@ const tenantSign = async (req, res) => {
 
   // Resolve tenant's profile and email
   const userAccount = await User.findById(req.user.id);
-  if (!userAccount?.tenantProfile)
-    throw new ApiError(403, "Tenant profile not found");
+  if (!userAccount?.tenantProfile) throw new ApiError(403, "Tenant profile not found");
 
   const tenantProfile = await Tenant.findById(userAccount.tenantProfile);
   if (!tenantProfile) throw new ApiError(403, "Tenant profile not found");
@@ -367,10 +350,7 @@ const getEvidencePackage = async (req, res) => {
   if (!agreement) throw new ApiError(404, "Agreement not found");
 
   if (!agreement.isLocked) {
-    throw new ApiError(
-      400,
-      "Evidence package is only available after the agreement is fully signed and locked",
-    );
+    throw new ApiError(400, "Evidence package is only available after the agreement is fully signed and locked");
   }
 
   const auditTrail = await AgreementAudit.find({
@@ -415,17 +395,10 @@ const regenerate = async (req, res) => {
   });
   if (!lease) throw new ApiError(404, "Lease not found");
   if (!["Draft", "Pending"].includes(lease.status)) {
-    throw new ApiError(
-      400,
-      "Only an agreement awaiting signatures can be regenerated",
-    );
+    throw new ApiError(400, "Only an agreement awaiting signatures can be regenerated");
   }
 
-  const agreement = await regenerateAgreement(
-    lease._id,
-    req.user.id,
-    "manual_regeneration",
-  );
+  const agreement = await regenerateAgreement(lease._id, req.user.id, "manual_regeneration");
 
   res.status(200).json({
     success: true,
@@ -473,19 +446,13 @@ const remind = async (req, res) => {
     throw new ApiError(400, "The tenant has already signed this agreement");
   }
   if (!agreement.document?.secureUrl) {
-    throw new ApiError(
-      400,
-      "The agreement document isn't available yet. Regenerate it before sending a reminder.",
-    );
+    throw new ApiError(400, "The agreement document isn't available yet. Regenerate it before sending a reminder.");
   }
 
   const tenant = await Tenant.findById(lease.tenant);
   const account = tenant?.userAccount ? await User.findById(tenant.userAccount) : null;
   if (!tenant || !account || account.accountStatus !== "Active") {
-    throw new ApiError(
-      400,
-      "The tenant hasn't activated their account yet. Resend their invitation instead.",
-    );
+    throw new ApiError(400, "The tenant hasn't activated their account yet. Resend their invitation instead.");
   }
 
   // Claim the slot atomically, so two clicks at once send one email.
@@ -494,10 +461,7 @@ const remind = async (req, res) => {
   const claimed = await RentalAgreement.findOneAndUpdate(
     {
       _id: agreement._id,
-      $or: [
-        { lastReminderAt: null },
-        { lastReminderAt: { $lte: new Date(now.getTime() - REMINDER_INTERVAL_MS) } },
-      ],
+      $or: [{ lastReminderAt: null }, { lastReminderAt: { $lte: new Date(now.getTime() - REMINDER_INTERVAL_MS) } }],
     },
     { $set: { lastReminderAt: now } },
     { new: true },
@@ -506,10 +470,7 @@ const remind = async (req, res) => {
     const latest = await RentalAgreement.findById(agreement._id).select("lastReminderAt");
     const next = new Date(latest.lastReminderAt.getTime() + REMINDER_INTERVAL_MS);
     res.set("Retry-After", String(Math.max(1, Math.ceil((next - now) / 1000))));
-    throw new ApiError(
-      429,
-      `A reminder was already sent in the last 24 hours. You can send another after ${formatLagos(next)}.`,
-    );
+    throw new ApiError(429, `A reminder was already sent in the last 24 hours. You can send another after ${formatLagos(next)}.`);
   }
 
   const [landlord, property, unit] = await Promise.all([
@@ -533,10 +494,7 @@ const remind = async (req, res) => {
     });
   } catch (err) {
     // Not sent, so it doesn't count: give the slot back.
-    await RentalAgreement.updateOne(
-      { _id: agreement._id, lastReminderAt: now },
-      { $set: { lastReminderAt: previous ?? null } },
-    );
+    await RentalAgreement.updateOne({ _id: agreement._id, lastReminderAt: now }, { $set: { lastReminderAt: previous ?? null } });
     console.error("[Agreement] Reminder email failed:", err.message);
     throw new ApiError(502, "The reminder couldn't be sent. Try again in a few minutes.");
   }

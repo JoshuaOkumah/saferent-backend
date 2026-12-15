@@ -79,13 +79,7 @@ const createTenantUserAccount = async (tenantId, ownerId, overrides = {}) => {
 };
 
 // ─── Lease factory ────────────────────────────────────────────────────────────
-const createLease = async (
-  tenantId,
-  propertyId,
-  unitId,
-  landlordId,
-  overrides = {},
-) => {
+const createLease = async (tenantId, propertyId, unitId, landlordId, overrides = {}) => {
   // The real counter, so factory numbers never collide with API-issued ones.
   const leaseNumber = await generateLeaseNumber();
 
@@ -110,13 +104,7 @@ const createLease = async (
 };
 
 // ─── Active lease factory (both signed, unit occupied) ────────────────────────
-const createActiveLease = async (
-  tenantId,
-  propertyId,
-  unitId,
-  landlordId,
-  overrides = {},
-) => {
+const createActiveLease = async (tenantId, propertyId, unitId, landlordId, overrides = {}) => {
   const lease = await createLease(tenantId, propertyId, unitId, landlordId, {
     status: "Active",
     ...overrides,
@@ -136,14 +124,7 @@ const createActiveLease = async (
 
 // ─── RentalAgreement factory (pending, no document) ───────────────────────────
 // ─── RentalAgreement factory (pending, no document) ───────────────────────────
-const createAgreement = async (
-  leaseId,
-  landlordId,
-  tenantId,
-  unitId,
-  propertyId,
-  overrides = {},
-) => {
+const createAgreement = async (leaseId, landlordId, tenantId, unitId, propertyId, overrides = {}) => {
   const ref = await generateAgreementReference(RentalAgreement);
 
   const agreement = await RentalAgreement.create({
@@ -184,9 +165,7 @@ const createAgreement = async (
   // write the same AGREEMENT_CREATED audit event a real onboarding/lease
   // creation call would produce, so tests checking the audit trail behave
   // identically whether the agreement came from the factory or the real flow.
-  const {
-    createAuditEvent,
-  } = require("../../../src/services/auditTrail.service");
+  const { createAuditEvent } = require("../../../src/services/auditTrail.service");
   await createAuditEvent({
     agreement: agreement._id,
     agreementReference: agreement.agreementReference,
@@ -201,12 +180,7 @@ const createAgreement = async (
 };
 
 // ─── TenantInvitation factory ─────────────────────────────────────────────────
-const createInvitation = async (
-  tenantId,
-  userAccountId,
-  landlordId,
-  overrides = {},
-) => {
+const createInvitation = async (tenantId, userAccountId, landlordId, overrides = {}) => {
   const crypto = require("crypto");
   const bcrypt = require("bcryptjs");
   const plain = crypto.randomBytes(32).toString("hex");
@@ -229,13 +203,7 @@ const createInvitation = async (
   return { invitation, plain };
 };
 
-const createPayment = async (
-  leaseId,
-  tenantId,
-  landlordId,
-  unitId,
-  overrides = {},
-) => {
+const createPayment = async (leaseId, tenantId, landlordId, unitId, overrides = {}) => {
   // Amounts in kobo: a ₦500,000 instalment with the 5% commission and ₦150 fee.
   const period = overrides.period || new Date(Date.UTC(2026, 6, 1));
   return Payment.create({
@@ -280,19 +248,8 @@ const createFullStack = async () => {
   const unit = await createUnit(property._id, landlord._id);
   const tenant = await createTenant(landlord._id);
   const tenantUser = await createTenantUserAccount(tenant._id, landlord._id);
-  const lease = await createLease(
-    tenant._id,
-    property._id,
-    unit._id,
-    landlord._id,
-  );
-  const agreement = await createAgreement(
-    lease._id,
-    landlord._id,
-    tenant._id,
-    unit._id,
-    property._id,
-  );
+  const lease = await createLease(tenant._id, property._id, unit._id, landlord._id);
+  const agreement = await createAgreement(lease._id, landlord._id, tenant._id, unit._id, property._id);
 
   const { generateToken } = require("../../../src/utils/jwt");
   const landlordToken = generateToken({ id: landlord._id, role: "landlord" });

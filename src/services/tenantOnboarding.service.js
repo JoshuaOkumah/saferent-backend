@@ -259,28 +259,16 @@ const TenantInvitation = require("../models/TenantInvitation");
 const RentalAgreement = require("../models/RentalAgreement");
 const ApiError = require("../utils/ApiError");
 const mongoose = require("mongoose");
-const {
-  assertLandlordPayoutAccount,
-  uploadPendingAgreement,
-} = require("./agreement.service");
+const { assertLandlordPayoutAccount, uploadPendingAgreement } = require("./agreement.service");
 const { renderAgreementPDF } = require("./agreementGenerator.service");
 const { createAuditEvent } = require("./auditTrail.service");
 const { generateAgreementReference } = require("../utils/crypto");
 const { generateSecureToken } = require("../utils/token");
-const {
-  generateLeaseNumber,
-  getActiveLeaseForUnit,
-  hasOverlappingLease,
-} = require("./lease.service");
+const { generateLeaseNumber, getActiveLeaseForUnit, hasOverlappingLease } = require("./lease.service");
 const { sendEmail, tenantInvitationEmailHTML } = require("../utils/sendEmail");
 const { logActivity } = require("./activityLog.service");
 
-const onboardTenant = async ({
-  landlordId,
-  landlordName,
-  tenantData,
-  leaseData,
-}) => {
+const onboardTenant = async ({ landlordId, landlordName, tenantData, leaseData }) => {
   const {
     firstName,
     lastName,
@@ -340,8 +328,7 @@ const onboardTenant = async ({
     owner: landlordId,
   });
   if (!unit) throw new ApiError(404, "Unit not found in this property");
-  if (unit.isArchived)
-    throw new ApiError(400, "Cannot onboard a tenant to an archived unit");
+  if (unit.isArchived) throw new ApiError(400, "Cannot onboard a tenant to an archived unit");
 
   // Unit must be fully vacant — not just unoccupied
   // A PENDING lease means the unit is being processed, block a second onboarding
@@ -355,40 +342,24 @@ const onboardTenant = async ({
   // ── 3. Block if a pending or active lease already exists on the unit ──────
   const existingLease = await getActiveLeaseForUnit(unitId);
   if (existingLease) {
-    throw new ApiError(
-      400,
-      "This unit already has a lease in progress. Complete or cancel it before onboarding a new tenant.",
-    );
+    throw new ApiError(400, "This unit already has a lease in progress. Complete or cancel it before onboarding a new tenant.");
   }
 
   // ── 4. Check overlapping dates ────────────────────────────────────────────
-  const overlap = await hasOverlappingLease(
-    unitId,
-    new Date(startDate),
-    new Date(endDate),
-  );
+  const overlap = await hasOverlappingLease(unitId, new Date(startDate), new Date(endDate));
   if (overlap) {
-    throw new ApiError(
-      400,
-      "Lease dates overlap with an existing lease for this unit",
-    );
+    throw new ApiError(400, "Lease dates overlap with an existing lease for this unit");
   }
 
   // ── 5. Email checks ───────────────────────────────────────────────────────
   const existingUser = await User.findOne({ email });
   if (existingUser) {
-    throw new ApiError(
-      409,
-      "This email is already associated with a RentSafe account",
-    );
+    throw new ApiError(409, "This email is already associated with a RentSafe account");
   }
 
   const existingTenant = await Tenant.findOne({ owner: landlordId, email });
   if (existingTenant) {
-    throw new ApiError(
-      409,
-      "A tenant with this email already exists in your account",
-    );
+    throw new ApiError(409, "A tenant with this email already exists in your account");
   }
 
   // ── 6. Allocate numbers ───────────────────────────────────────────────────
@@ -477,8 +448,7 @@ const onboardTenant = async ({
     agreementReference,
   });
 
-  const { plain: activationToken, hash: tokenHash } =
-    await generateSecureToken();
+  const { plain: activationToken, hash: tokenHash } = await generateSecureToken();
   const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
 
   // ── 9. Write everything in one transaction ────────────────────────────────
@@ -506,10 +476,7 @@ const onboardTenant = async ({
         status: { $in: ["Active", "Pending"] },
       }).session(session);
       if (inProgress) {
-        throw new ApiError(
-          400,
-          "This unit already has a lease in progress. Complete or cancel it before onboarding a new tenant.",
-        );
+        throw new ApiError(400, "This unit already has a lease in progress. Complete or cancel it before onboarding a new tenant.");
       }
 
       [tenant] = await Tenant.create([tenantRecord], { session });

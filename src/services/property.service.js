@@ -31,8 +31,7 @@ const getPropertyStats = async (propertyId) => {
     if (s._id === "Under Maintenance") result.underMaintenance = s.count;
   }
 
-  result.occupancyRate =
-    result.total > 0 ? Math.round((result.occupied / result.total) * 100) : 0;
+  result.occupancyRate = result.total > 0 ? Math.round((result.occupied / result.total) * 100) : 0;
 
   return result;
 };

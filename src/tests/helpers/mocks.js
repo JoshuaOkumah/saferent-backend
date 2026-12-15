@@ -49,8 +49,7 @@ jest.mock("../../../src/services/agreementGenerator.service.js", () => ({
       format: "pdf",
       bytes: 71514,
     },
-    documentHash:
-      "mockhash123abc456def789ghi012jkl345mno678pqr901stu234vwx567yz",
+    documentHash: "mockhash123abc456def789ghi012jkl345mno678pqr901stu234vwx567yz",
     pdfChecksum: "mockchecksum123abc456def",
     generatedAt: new Date(),
     agreementType: "Annually",
@@ -58,8 +57,7 @@ jest.mock("../../../src/services/agreementGenerator.service.js", () => ({
   // Onboarding renders before its transaction and uploads after commit.
   renderAgreementPDF: jest.fn().mockImplementation(async () => ({
     buffer: Buffer.from("%PDF-mock"),
-    documentHash:
-      "mockhash123abc456def789ghi012jkl345mno678pqr901stu234vwx567yz",
+    documentHash: "mockhash123abc456def789ghi012jkl345mno678pqr901stu234vwx567yz",
     pdfChecksum: "mockchecksum123abc456def",
     generatedAt: new Date(),
     agreementType: "Annually",

@@ -85,9 +85,7 @@ const generateLeaseNumber = async () => {
   const year = new Date().getFullYear();
   const prefix = `LS-${year}-`;
 
-  const nextNumber = await nextSequence(`leaseNumber:${year}`, () =>
-    maxNumericSuffix(Lease, "leaseNumber", prefix),
-  );
+  const nextNumber = await nextSequence(`leaseNumber:${year}`, () => maxNumericSuffix(Lease, "leaseNumber", prefix));
 
   return `${prefix}${String(nextNumber).padStart(4, "0")}`;
 };
@@ -108,12 +106,7 @@ const getActiveLeaseForUnit = async (unitId) => {
  * Check for overlapping lease dates on a unit.
  * Ignores cancelled and terminated leases — those dates are free again.
  */
-const hasOverlappingLease = async (
-  unitId,
-  startDate,
-  endDate,
-  excludeLeaseId = null,
-) => {
+const hasOverlappingLease = async (unitId, startDate, endDate, excludeLeaseId = null) => {
   const query = {
     unit: unitId,
     status: { $nin: ["Cancelled", "Terminated", "Void"] },
@@ -136,11 +129,7 @@ const hasOverlappingLease = async (
  * 404, so a lease that exists but isn't yours looks the same as one that
  * doesn't. `user` is req.user ({ id, role }).
  */
-const findLeaseForUser = async (
-  leaseId,
-  user,
-  { allowAdmin = true, allowTenant = true } = {},
-) => {
+const findLeaseForUser = async (leaseId, user, { allowAdmin = true, allowTenant = true } = {}) => {
   if (!mongoose.isValidObjectId(leaseId)) return null;
 
   if (user.role === "admin") {

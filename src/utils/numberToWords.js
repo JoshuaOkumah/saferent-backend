@@ -27,29 +27,13 @@ const ones = [
   "Eighteen",
   "Nineteen",
 ];
-const tens = [
-  "",
-  "",
-  "Twenty",
-  "Thirty",
-  "Forty",
-  "Fifty",
-  "Sixty",
-  "Seventy",
-  "Eighty",
-  "Ninety",
-];
+const tens = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
 
 const convertChunk = (n) => {
   if (n === 0) return "";
   if (n < 20) return ones[n];
-  if (n < 100)
-    return tens[Math.floor(n / 10)] + (n % 10 ? " " + ones[n % 10] : "");
-  return (
-    ones[Math.floor(n / 100)] +
-    " Hundred" +
-    (n % 100 ? " and " + convertChunk(n % 100) : "")
-  );
+  if (n < 100) return tens[Math.floor(n / 10)] + (n % 10 ? " " + ones[n % 10] : "");
+  return ones[Math.floor(n / 100)] + " Hundred" + (n % 100 ? " and " + convertChunk(n % 100) : "");
 };
 
 const numberToWords = (num) => {

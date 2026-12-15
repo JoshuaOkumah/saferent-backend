@@ -20,8 +20,7 @@ describe("POST /api/agreements/:leaseId/remind", () => {
     stack = await createFullStack();
   });
 
-  const remind = (token = stack.landlordToken) =>
-    api.post(`/api/agreements/${stack.lease._id}/remind`, {}, token);
+  const remind = (token = stack.landlordToken) => api.post(`/api/agreements/${stack.lease._id}/remind`, {}, token);
 
   test("200 — emails the tenant a sign link and records REMINDER_SENT", async () => {
     const res = await remind();

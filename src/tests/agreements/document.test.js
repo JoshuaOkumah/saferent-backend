@@ -27,11 +27,7 @@ const binary = (res, done) => {
 };
 
 const getDocument = (leaseId, token, query = "") =>
-  request(app)
-    .get(`/api/agreements/${leaseId}/document${query}`)
-    .set("Authorization", `Bearer ${token}`)
-    .buffer(true)
-    .parse(binary);
+  request(app).get(`/api/agreements/${leaseId}/document${query}`).set("Authorization", `Bearer ${token}`).buffer(true).parse(binary);
 
 describe("GET /api/agreements/:leaseId/document", () => {
   let stack;
@@ -50,9 +46,7 @@ describe("GET /api/agreements/:leaseId/document", () => {
     const res = await getDocument(stack.lease._id, stack.landlordToken);
     expect(res.status).toBe(200);
     expect(res.headers["content-type"]).toBe("application/pdf");
-    expect(res.headers["content-disposition"]).toBe(
-      `inline; filename="${stack.agreement.agreementReference}.pdf"`,
-    );
+    expect(res.headers["content-disposition"]).toBe(`inline; filename="${stack.agreement.agreementReference}.pdf"`);
     expect(res.headers["cache-control"]).toBe("private, no-store");
     expect(Buffer.compare(res.body, PDF)).toBe(0);
     expect(fetchAgreementPdf).toHaveBeenCalledWith({
@@ -86,10 +80,7 @@ describe("GET /api/agreements/:leaseId/document", () => {
   });
 
   test("409 — the document needs regenerating", async () => {
-    await RentalAgreement.updateOne(
-      { lease: stack.lease._id },
-      { $set: { documentStatus: "needs_regeneration" } },
-    );
+    await RentalAgreement.updateOne({ lease: stack.lease._id }, { $set: { documentStatus: "needs_regeneration" } });
     const res = await getDocument(stack.lease._id, stack.landlordToken);
     expect(res.status).toBe(409);
     expect(fetchAgreementPdf).not.toHaveBeenCalled();

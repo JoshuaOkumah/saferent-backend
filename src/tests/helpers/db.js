@@ -18,9 +18,7 @@ const connectDB = async () => {
  */
 const clearDB = async () => {
   const collections = mongoose.connection.collections;
-  await Promise.all(
-    Object.values(collections).map((col) => col.deleteMany({})),
-  );
+  await Promise.all(Object.values(collections).map((col) => col.deleteMany({})));
 };
 
 /**

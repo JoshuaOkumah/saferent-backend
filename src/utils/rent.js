@@ -7,8 +7,7 @@ const PERIODS_PER_YEAR = {
   Annually: 1,
 };
 
-const periodsPerYear = (paymentFrequency) =>
-  PERIODS_PER_YEAR[paymentFrequency] || 1;
+const periodsPerYear = (paymentFrequency) => PERIODS_PER_YEAR[paymentFrequency] || 1;
 
 /**
  * The amount due each billing period, e.g. ₦850,000 a year monthly → ₦70,833.33.

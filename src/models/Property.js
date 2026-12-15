@@ -15,13 +15,7 @@ const documentSchema = new mongoose.Schema(
     name: { type: String, required: true },
     docType: {
       type: String,
-      enum: [
-        "Deed",
-        "Survey Plan",
-        "Allocation Letter",
-        "Building Approval",
-        "Other",
-      ],
+      enum: ["Deed", "Survey Plan", "Allocation Letter", "Building Approval", "Other"],
       default: "Other",
     },
     uploadedAt: { type: Date, default: Date.now },
@@ -43,15 +37,7 @@ const propertySchema = new mongoose.Schema(
     },
     propertyType: {
       type: String,
-      enum: [
-        "Apartment",
-        "Duplex",
-        "Block of Flats",
-        "Estate",
-        "Commercial Building",
-        "Office Space",
-        "Shop Complex",
-      ],
+      enum: ["Apartment", "Duplex", "Block of Flats", "Estate", "Commercial Building", "Office Space", "Shop Complex"],
       required: [true, "Property type is required"],
     },
     address: {

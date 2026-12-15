@@ -28,9 +28,7 @@ describe("Integration: Complete RentSafe Lifecycle", () => {
     expect(registerRes.status).toBe(201);
 
     // Step 2 — verify email
-    const user = await User.findOne({ email: "intlandlord@test.com" }).select(
-      "+emailVerificationOtpHash",
-    );
+    const user = await User.findOne({ email: "intlandlord@test.com" }).select("+emailVerificationOtpHash");
     expect(user).toBeTruthy();
 
     const bcrypt = require("bcryptjs");
@@ -167,35 +165,22 @@ describe("Integration: Complete RentSafe Lifecycle", () => {
     expect(leaseDoc).toBeTruthy();
     lease = leaseDoc;
 
-    const agreementRes = await api.get(
-      `/api/agreements/${lease._id}`,
-      landlordToken,
-    );
+    const agreementRes = await api.get(`/api/agreements/${lease._id}`, landlordToken);
     expect(agreementRes.status).toBe(200);
     expect(agreementRes.body.data.agreementReference).toMatch(/^RS-AGR-/);
     expect(agreementRes.body.data.document.secureUrl).toBeTruthy();
 
     // Step 10 — tenant views agreement
-    const tenantViewRes = await api.get(
-      `/api/agreements/${lease._id}`,
-      tenantToken,
-    );
+    const tenantViewRes = await api.get(`/api/agreements/${lease._id}`, tenantToken);
     expect(tenantViewRes.status).toBe(200);
 
     // Step 11 — tenant signs
-    const tenantSignRes = await api.patch(
-      `/api/agreements/${lease._id}/tenant-sign`,
-      { nonce: "int-nonce-tenant" },
-      tenantToken,
-    );
+    const tenantSignRes = await api.patch(`/api/agreements/${lease._id}/tenant-sign`, { nonce: "int-nonce-tenant" }, tenantToken);
     expect(tenantSignRes.status).toBe(200);
     expect(tenantSignRes.body.data.leaseActivated).toBe(false);
     expect(tenantSignRes.body.data.signatureId).toMatch(/^RSD-T-/);
 
-    const statusRes = await api.get(
-      `/api/agreements/${lease._id}/status`,
-      landlordToken,
-    );
+    const statusRes = await api.get(`/api/agreements/${lease._id}/status`, landlordToken);
     expect(statusRes.body.data.tenantSigned).toBe(true);
     expect(statusRes.body.data.landlordSigned).toBe(false);
 
@@ -206,11 +191,7 @@ describe("Integration: Complete RentSafe Lifecycle", () => {
     expect(leaseStillPending.status).toBe("Pending");
 
     // Step 13 — landlord signs → activates everything
-    const landlordSignRes = await api.patch(
-      `/api/agreements/${lease._id}/landlord-sign`,
-      { nonce: "int-nonce-landlord" },
-      landlordToken,
-    );
+    const landlordSignRes = await api.patch(`/api/agreements/${lease._id}/landlord-sign`, { nonce: "int-nonce-landlord" }, landlordToken);
     expect(landlordSignRes.status).toBe(200);
     expect(landlordSignRes.body.data.leaseActivated).toBe(true);
 
@@ -232,35 +213,18 @@ describe("Integration: Complete RentSafe Lifecycle", () => {
     expect(lockedAgreement.lockedAt).toBeTruthy();
 
     // Step 16 — cannot sign again
-    const lateLandlordRes = await api.patch(
-      `/api/agreements/${lease._id}/landlord-sign`,
-      { nonce: "late-nonce-l" },
-      landlordToken,
-    );
+    const lateLandlordRes = await api.patch(`/api/agreements/${lease._id}/landlord-sign`, { nonce: "late-nonce-l" }, landlordToken);
     expect(lateLandlordRes.status).toBe(400);
 
-    const lateTenantRes = await api.patch(
-      `/api/agreements/${lease._id}/tenant-sign`,
-      { nonce: "late-nonce-t" },
-      tenantToken,
-    );
+    const lateTenantRes = await api.patch(`/api/agreements/${lease._id}/tenant-sign`, { nonce: "late-nonce-t" }, tenantToken);
     expect(lateTenantRes.status).toBe(400);
 
     // Step 17 — evidence package
-    const evidenceRes = await api.get(
-      `/api/agreements/${lease._id}/evidence`,
-      landlordToken,
-    );
+    const evidenceRes = await api.get(`/api/agreements/${lease._id}/evidence`, landlordToken);
     expect(evidenceRes.status).toBe(200);
-    expect(evidenceRes.body.data.tenantSignature.signatureId).toMatch(
-      /^RSD-T-/,
-    );
-    expect(evidenceRes.body.data.landlordSignature.signatureId).toMatch(
-      /^RSD-L-/,
-    );
-    expect(evidenceRes.body.data.tenantSignature.documentHash).toBe(
-      evidenceRes.body.data.landlordSignature.documentHash,
-    );
+    expect(evidenceRes.body.data.tenantSignature.signatureId).toMatch(/^RSD-T-/);
+    expect(evidenceRes.body.data.landlordSignature.signatureId).toMatch(/^RSD-L-/);
+    expect(evidenceRes.body.data.tenantSignature.documentHash).toBe(evidenceRes.body.data.landlordSignature.documentHash);
 
     // Step 18 — tenant dashboard
     const dashboardRes = await api.get("/api/tenants/me", tenantToken);
@@ -269,10 +233,7 @@ describe("Integration: Complete RentSafe Lifecycle", () => {
     expect(dashboardRes.body.data.activeLease.status).toBe("Active");
 
     // Step 19 — property stats
-    const propStatsRes = await api.get(
-      `/api/properties/${property._id}`,
-      landlordToken,
-    );
+    const propStatsRes = await api.get(`/api/properties/${property._id}`, landlordToken);
     expect(propStatsRes.status).toBe(200);
     expect(propStatsRes.body.data.stats.occupied).toBe(1);
     expect(propStatsRes.body.data.stats.occupancyRate).toBe(100);
@@ -350,16 +311,8 @@ describe("Integration: Transaction safety", () => {
     const { createFullStack } = require("../factories");
     const stack = await createFullStack();
 
-    await api.patch(
-      `/api/agreements/${stack.lease._id}/tenant-sign`,
-      { nonce: "tx-t" },
-      stack.tenantToken,
-    );
-    await api.patch(
-      `/api/agreements/${stack.lease._id}/landlord-sign`,
-      { nonce: "tx-l" },
-      stack.landlordToken,
-    );
+    await api.patch(`/api/agreements/${stack.lease._id}/tenant-sign`, { nonce: "tx-t" }, stack.tenantToken);
+    await api.patch(`/api/agreements/${stack.lease._id}/landlord-sign`, { nonce: "tx-l" }, stack.landlordToken);
 
     const [lease, unit, tenant, agreement] = await Promise.all([
       Lease.findById(stack.lease._id),

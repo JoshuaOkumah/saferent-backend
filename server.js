@@ -12,9 +12,7 @@ const { startPaymentJobs } = require("./src/payments/reconcile.job");
 const PORT = process.env.PORT || 5000;
 
 connectDB().then(() => {
-  app.listen(PORT, () =>
-    console.log(`RentSafe server running on port ${PORT}`),
-  );
+  app.listen(PORT, () => console.log(`RentSafe server running on port ${PORT}`));
   if (process.env.NODE_ENV !== "test" && process.env.PAYMENT_JOBS !== "off") {
     startPaymentJobs();
   }

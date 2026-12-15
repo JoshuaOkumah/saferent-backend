@@ -59,7 +59,9 @@ const commands = {
   async setup(email) {
     const landlord = await userByEmail(email, "landlord");
     if (landlord.name !== "Test Bank Account Success") {
-      console.warn(`Note: the landlord is named "${landlord.name}". The sandbox bank returns "Test Bank Account - Success" for 033/0000000000, so expect a name mismatch.`);
+      console.warn(
+        `Note: the landlord is named "${landlord.name}". The sandbox bank returns "Test Bank Account - Success" for 033/0000000000, so expect a name mismatch.`,
+      );
     }
     const { url, expiresAt } = await payouts.setupPayoutAccount(landlord._id, CTX);
     console.log(`Open within 5 minutes (expires ${expiresAt ? expiresAt.toISOString() : "soon"}):\n  ${url}`);
@@ -75,14 +77,20 @@ const commands = {
   async confirm(email) {
     const landlord = await userByEmail(email, "landlord");
     const view = await payouts.confirmPayoutAccount(landlord._id, { ...CTX, actor: landlord._id, actorRole: "landlord" });
-    console.log(`Payouts go to ${view.accountName}, ${view.bankName} ••••${view.last4}. Status: ${view.status}, schedule: ${view.payoutSchedule}.`);
+    console.log(
+      `Payouts go to ${view.accountName}, ${view.bankName} ••••${view.last4}. Status: ${view.status}, schedule: ${view.payoutSchedule}.`,
+    );
   },
 
   async pay(email, leaseId, period) {
     if (!leaseId || !period) fail("Usage: pay <tenant email> <leaseId> <YYYY-MM-DD>");
     const tenant = await userByEmail(email, "tenant");
     const user = { id: String(tenant._id), role: "tenant" };
-    const { payment, reused } = await payments.createCheckout(user, { leaseId, period }, { ...CTX, actor: tenant._id, actorRole: "tenant" });
+    const { payment, reused } = await payments.createCheckout(
+      user,
+      { leaseId, period },
+      { ...CTX, actor: tenant._id, actorRole: "tenant" },
+    );
     const a = payment.amounts;
     console.log(`${reused ? "Reusing" : "Created"} ${payment.reference}`);
     console.log(`  tenant pays ${naira(a.total)} (rent ${naira(a.instalment)} + fee ${naira(a.tenantFee)})`);

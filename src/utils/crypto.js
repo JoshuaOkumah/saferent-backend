@@ -41,9 +41,7 @@ const generateAgreementReference = async (AgreementModel) => {
   // Atomic per-year counter, so concurrent requests never share a number.
   // Required here rather than at the top: counter.js loads a model.
   const { nextSequence, maxNumericSuffix } = require("./counter");
-  const nextNumber = await nextSequence(`agreementReference:${year}`, () =>
-    maxNumericSuffix(AgreementModel, "agreementReference", prefix),
-  );
+  const nextNumber = await nextSequence(`agreementReference:${year}`, () => maxNumericSuffix(AgreementModel, "agreementReference", prefix));
 
   return `${prefix}${String(nextNumber).padStart(6, "0")}`;
 };
@@ -54,9 +52,7 @@ const generateAgreementReference = async (AgreementModel) => {
 const formatDateLong = (date) => {
   const d = new Date(date);
   const day = d.getDate();
-  const suffix = ["th", "st", "nd", "rd"][
-    day % 10 <= 3 && Math.floor(day / 10) !== 1 ? day % 10 : 0
-  ];
+  const suffix = ["th", "st", "nd", "rd"][day % 10 <= 3 && Math.floor(day / 10) !== 1 ? day % 10 : 0];
   const month = d.toLocaleString("en-NG", { month: "long" });
   const year = d.getFullYear();
   return `${day}${suffix} day of ${month} ${year}`;
@@ -68,9 +64,7 @@ const formatDateLong = (date) => {
 const formatDateShort = (date) => {
   const d = new Date(date);
   const day = d.getDate();
-  const suffix = ["th", "st", "nd", "rd"][
-    day % 10 <= 3 && Math.floor(day / 10) !== 1 ? day % 10 : 0
-  ];
+  const suffix = ["th", "st", "nd", "rd"][day % 10 <= 3 && Math.floor(day / 10) !== 1 ? day % 10 : 0];
   const month = d.toLocaleString("en-NG", { month: "long" });
   const year = d.getFullYear();
   return `${day}${suffix} ${month} ${year}`;

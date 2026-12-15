@@ -7,8 +7,7 @@ const { logActivity } = require("../services/activityLog.service");
 const assertPropertyOwnership = async (propertyId, userId) => {
   const property = await Property.findOne({ _id: propertyId, owner: userId });
   if (!property) throw new ApiError(404, "Property not found");
-  if (property.status === "Archived")
-    throw new ApiError(400, "Cannot modify units of an archived property");
+  if (property.status === "Archived") throw new ApiError(400, "Cannot modify units of an archived property");
   return property;
 };
 
@@ -17,24 +16,11 @@ const createUnit = async (req, res) => {
   const { propertyId } = req.params;
   await assertPropertyOwnership(propertyId, req.user.id);
 
-  const {
-    unitNumber,
-    unitType,
-    bedrooms,
-    bathrooms,
-    rentAmount,
-    serviceCharge,
-    securityDeposit,
-    notes,
-  } = req.body;
+  const { unitNumber, unitType, bedrooms, bathrooms, rentAmount, serviceCharge, securityDeposit, notes } = req.body;
 
   // Prevent duplicate unit numbers within the same property
   const exists = await Unit.findOne({ property: propertyId, unitNumber });
-  if (exists)
-    throw new ApiError(
-      409,
-      `Unit number "${unitNumber}" already exists in this property`,
-    );
+  if (exists) throw new ApiError(409, `Unit number "${unitNumber}" already exists in this property`);
 
   const unit = await Unit.create({
     property: propertyId,
@@ -73,8 +59,7 @@ const bulkCreateUnits = async (req, res) => {
 
   // Check for duplicate unit numbers within the request itself
   const incomingNumbers = units.map((u) => u.unitNumber);
-  const hasDuplicatesInRequest =
-    new Set(incomingNumbers).size !== incomingNumbers.length;
+  const hasDuplicatesInRequest = new Set(incomingNumbers).size !== incomingNumbers.length;
   if (hasDuplicatesInRequest) {
     throw new ApiError(400, "Duplicate unit numbers found in your request");
   }
@@ -87,10 +72,7 @@ const bulkCreateUnits = async (req, res) => {
 
   if (existing.length > 0) {
     const taken = existing.map((u) => u.unitNumber).join(", ");
-    throw new ApiError(
-      409,
-      `These unit numbers already exist in this property: ${taken}`,
-    );
+    throw new ApiError(409, `These unit numbers already exist in this property: ${taken}`);
   }
 
   const toInsert = units.map((u) => ({
@@ -143,9 +125,7 @@ const getUnits = async (req, res) => {
   const filter = { property: propertyId, isArchived: false };
   if (status) filter.status = status;
 
-  const units = await Unit.find(filter)
-    .populate("tenant", TENANT_FIELDS)
-    .sort({ unitNumber: 1 });
+  const units = await Unit.find(filter).populate("tenant", TENANT_FIELDS).sort({ unitNumber: 1 });
 
   res.status(200).json({
     success: true,
@@ -169,8 +149,7 @@ const getUnitById = async (req, res) => {
 const updateUnit = async (req, res) => {
   const unit = await Unit.findOne({ _id: req.params.id, owner: req.user.id });
   if (!unit) throw new ApiError(404, "Unit not found");
-  if (unit.isArchived)
-    throw new ApiError(400, "Cannot update an archived unit");
+  if (unit.isArchived) throw new ApiError(400, "Cannot update an archived unit");
 
   // Protect tenant and status from direct edits — those go through lease/tenant flows
   const { tenant, status, property, owner, ...updates } = req.body;
@@ -181,11 +160,7 @@ const updateUnit = async (req, res) => {
       property: unit.property,
       unitNumber: updates.unitNumber,
     });
-    if (clash)
-      throw new ApiError(
-        409,
-        `Unit number "${updates.unitNumber}" already exists in this property`,
-      );
+    if (clash) throw new ApiError(409, `Unit number "${updates.unitNumber}" already exists in this property`);
   }
 
   Object.assign(unit, updates);
@@ -246,32 +221,22 @@ const updateUnitStatus = async (req, res) => {
   const allowed = ["Reserved", "Under Maintenance", "Vacant"];
 
   if (!allowed.includes(status)) {
-    throw new ApiError(
-      400,
-      `You can only manually set status to: ${allowed.join(", ")}`,
-    );
+    throw new ApiError(400, `You can only manually set status to: ${allowed.join(", ")}`);
   }
 
   const unit = await Unit.findOne({ _id: req.params.id, owner: req.user.id });
   if (!unit) throw new ApiError(404, "Unit not found");
-  if (unit.isArchived)
-    throw new ApiError(400, "Cannot update an archived unit");
+  if (unit.isArchived) throw new ApiError(400, "Cannot update an archived unit");
 
   if (unit.status === "Occupied") {
-    throw new ApiError(
-      400,
-      "Cannot change status of an occupied unit. End the lease first.",
-    );
+    throw new ApiError(400, "Cannot change status of an occupied unit. End the lease first.");
   }
 
   // Block if a pending lease exists — the unit is being processed
   const { getActiveLeaseForUnit } = require("../services/lease.service");
   const pendingLease = await getActiveLeaseForUnit(unit._id);
   if (pendingLease) {
-    throw new ApiError(
-      400,
-      "This unit has a pending lease in progress. Cancel the lease before changing unit status.",
-    );
+    throw new ApiError(400, "This unit has a pending lease in progress. Cancel the lease before changing unit status.");
   }
 
   unit.status = status;
@@ -291,10 +256,7 @@ const archiveUnit = async (req, res) => {
   if (!unit) throw new ApiError(404, "Unit not found");
 
   if (unit.status === "Occupied") {
-    throw new ApiError(
-      400,
-      "Cannot archive an occupied unit. Vacate the tenant first.",
-    );
+    throw new ApiError(400, "Cannot archive an occupied unit. Vacate the tenant first.");
   }
 
   unit.isArchived = true;
