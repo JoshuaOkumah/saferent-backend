@@ -113,6 +113,17 @@ const setupPayoutAccount = async (landlordId, ctx) => {
     );
   }
 
+  // Adding another bank: forget the last check (e.g. a bank that gave no name),
+  // so the account reads "no bank yet" until the new one is checked.
+  if (account.status === "pending" && (account.nameCheck || account.pendingDestinationId)) {
+    account =
+      (await PayoutAccount.findOneAndUpdate(
+        { _id: account._id, status: "pending" },
+        { $set: { nameCheck: null, nameCheckedAt: null, pendingDestinationId: null } },
+        { new: true },
+      )) || account;
+  }
+
   const link = await provider.createPayoutSetupLink({
     accountId: account.bachsAccountId,
     returnUrl: settingsUrl("?payouts=returned"),

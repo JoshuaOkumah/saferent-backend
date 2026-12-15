@@ -1,15 +1,6 @@
 const mongoose = require("mongoose");
 const bcrypt = require("bcryptjs");
 
-const bankAccountSchema = new mongoose.Schema(
-  {
-    bankName: { type: String },
-    accountNumber: { type: String },
-    accountName: { type: String },
-  },
-  { _id: false },
-);
-
 const userSchema = new mongoose.Schema(
   {
     name: {
@@ -56,10 +47,6 @@ const userSchema = new mongoose.Schema(
     address: {
       type: String,
       trim: true,
-      default: null,
-    },
-    bankAccount: {
-      type: bankAccountSchema,
       default: null,
     },
     createdBy: {

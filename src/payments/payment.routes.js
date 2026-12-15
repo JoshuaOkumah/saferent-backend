@@ -38,6 +38,7 @@ paymentsRouter.post("/payout-account/change/confirm", restrictTo("landlord"), ba
 
 paymentsRouter.post("/checkout", restrictTo("tenant"), checkoutLimiter, c.createCheckout);
 paymentsRouter.get("/", restrictTo("tenant", "landlord", "admin"), c.listPayments);
+paymentsRouter.get("/debts", restrictTo("landlord"), c.getDebts);
 paymentsRouter.get("/:id/receipt", restrictTo("tenant", "landlord", "admin"), c.getReceipt);
 paymentsRouter.get("/:id", restrictTo("tenant", "landlord", "admin"), c.getPayment);
 

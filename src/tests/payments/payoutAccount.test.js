@@ -110,6 +110,19 @@ describe("the bank name check", () => {
     expect((await api.post("/api/payments/payout-account/confirm", { confirm: true }, token)).status).toBe(409);
   });
 
+  test("adding another bank after no name forgets the old check until the new one arrives", async () => {
+    await setUpWithBank({ accountName: null });
+    const again = await api.post("/api/payments/payout-account/setup", {}, token);
+    expect(again.status).toBe(200);
+    expect(again.body.data.account).toMatchObject({ status: "pending", nameCheck: null });
+    expect((await api.get("/api/payments/payout-account", token)).body.data.nameCheck).toBeNull();
+
+    const { bachsAccountId } = await account();
+    const destinationId = bachs.addDestination(bachsAccountId, { accountName: "CHUKWUMA NWOSU" });
+    expect((await deliver(app, approved(bachsAccountId, destinationId))).body.result).toBe("checked: match");
+    expect(await account()).toMatchObject({ status: "awaiting_confirmation", nameCheck: "match" });
+  });
+
   test("the bank's details are read back from Bachs, never taken from the webhook", async () => {
     await setUpWithBank({ accountName: "CHUKWUMA NWOSU" });
     expect(provider.getPayoutDestination).toHaveBeenCalledTimes(1);

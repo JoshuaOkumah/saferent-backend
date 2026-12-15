@@ -33,6 +33,7 @@ const listPayments = async (req, res) => {
 const getPayment = async (req, res) => {
   const payment = await payments.findPaymentForUser(req.params.id, req.user);
   if (!payment) throw new ApiError(404, "Payment not found");
+  if (req.user.role !== "tenant") await payments.withNames(payment);
   res.status(200).json({ success: true, data: payments.viewOf(payment, req.user.role) });
 };
 
@@ -69,7 +70,15 @@ const getLeasePayments = async (req, res) => {
   const lease = await findLeaseForUser(req.params.id, req.user, { allowTenant: false });
   if (!lease) throw new ApiError(404, "Lease not found");
   const items = await Payment.find({ lease: lease._id, periodKey: { $exists: true } }).sort({ period: -1 });
+  await payments.withNames(items);
   res.status(200).json({ success: true, count: items.length, data: items.map((p) => payments.viewOf(p, req.user.role)) });
+};
+
+// ─── Landlord: what they owe RentSafe ────────────────────────────────────────
+
+/** GET /api/payments/debts: refunds and lost disputes still being recovered, and the settled ones. */
+const getDebts = async (req, res) => {
+  res.status(200).json({ success: true, data: await payments.debtSummary(req.user.id) });
 };
 
 // ─── Landlord: payout account ────────────────────────────────────────────────
@@ -107,6 +116,7 @@ const refundPayment = async (req, res) => {
 };
 
 module.exports = {
+  getDebts,
   createCheckout,
   listPayments,
   getPayment,

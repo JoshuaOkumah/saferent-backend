@@ -6,8 +6,6 @@ const {
   updateProfile,
   updateProfilePhoto,
   deleteProfilePhoto,
-  updateBankAccount,
-  deleteBankAccount,
   changePassword,
 } = require("../controllers/profile.controller");
 
@@ -16,7 +14,6 @@ const validate = require("../middleware/validate");
 const upload = require("../middleware/upload");
 const {
   updateProfileRules,
-  bankAccountRules,
   changePasswordRules,
 } = require("../validators/profile.validator");
 
@@ -34,10 +31,6 @@ router.patch(
   updateProfilePhoto,
 );
 router.delete("/photo", deleteProfilePhoto);
-
-// Bank account (landlord only — enforced in controller)
-router.patch("/bank-account", bankAccountRules, validate, updateBankAccount);
-router.delete("/bank-account", deleteBankAccount);
 
 // Password change (in-app, requires current password — NOT the forgot password flow)
 router.patch("/change-password", changePasswordRules, validate, changePassword);

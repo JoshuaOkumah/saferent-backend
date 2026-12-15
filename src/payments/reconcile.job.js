@@ -128,6 +128,8 @@ const startPaymentJobs = () => {
       await safely("daily", runDaily)();
       scheduleDaily();
     }, msUntilNextDaily());
+    // Like the hourly timer: never the only thing keeping the process alive.
+    daily.unref();
   };
   scheduleDaily();
   hourly.unref();
